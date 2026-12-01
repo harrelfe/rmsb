@@ -3,6 +3,5 @@
 publish
 *.o
 *.so
+inst/tests/*.out
 .DS_Store
-
-

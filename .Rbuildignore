@@ -1,5 +1,5 @@
 ^rmsb\.Rproj$
 ^\.Rproj\.user$
+inst/tests/*.out
 publish
 CLAUDE.md
-
