@@ -1,7 +1,7 @@
 Package: rmsb
 Title: Bayesian Regression Modeling Strategies
 Version: 2.0-0
-Date: 2026-11-24
+Date: 2026-12-07
 Authors@R:
     c(person(given = "Frank",
            family = "Harrell",
@@ -47,9 +47,10 @@ LinkingTo:
     StanHeaders (>= 2.18.0)
 Suggests:
     cmdstanr,
+    rstantools,
     bayesplot,
     mice
 Additional_repositories:
    https://mc-stan.org/r-packages/
 SystemRequirements: GNU make
-Config/roxygen2/version: 8.1.1
+Config/roxygen2/version: 8.1.2
