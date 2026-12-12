@@ -103,8 +103,9 @@ cat("borm (posterior mean)   sigma1 =", mean(f_borm3$omega[, "sigma1"]),
     " sigma2 =", mean(f_borm3$omega[, "sigma2"]), "\n")
 cat("borm Rhat for sigma1/sigma2 (should be close to 1.00, confirming convergence):\n")
 ## diagnostics has a different shape per backend: a plain matrix for
-## rstan, a list (with a $summary data frame) for cmdstan
-if (f_borm3$backend == "cmdstan") {
+## rstan, a list (with a $summary data frame) for cmdstan and stanli
+# Claude Opus 5.5 High 2026-12-12          1 line
+if (f_borm3$backend %in% c("cmdstan", "stanli")) {
   s <- f_borm3$diagnostics$summary
   print(s[s$variable %in% c("sigma1[1]", "sigma2[1]"), c("variable", "rhat", "ess_bulk", "ess_tail")])
 } else {

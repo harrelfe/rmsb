@@ -3,3 +3,5 @@
 inst/tests/*.out
 publish
 CLAUDE.md
+.claude
+

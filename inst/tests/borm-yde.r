@@ -106,7 +106,8 @@ lp <- predict(f_borm, newdata = nd, type = "lp", ycut = ycutval, cint = FALSE)
 co <- f_borm$param["mean", ]
 kint <- which(ylevels == ycutval) - 1
 alphaname <- paste0("y>=", ylevels[-1])[kint]
-ytransmat <- eval(parse(text = f_borm$ytrans))(ylevels)
+# Claude Opus 5.5 High 2026-12-12          1 line
+ytransmat <- f_borm$ytrans(ylevels)   # ytrans is stored as a function
 if (!is.matrix(ytransmat)) ytransmat <- matrix(ytransmat, ncol = 1)
 manual <- co[alphaname] + co["x"] * 1 + co["x2=b"] * 1 +
   co["x2=b * yt"] * 1 * ytransmat[kint + 1, 1]

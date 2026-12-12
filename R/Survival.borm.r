@@ -110,7 +110,8 @@ Survival.borm <- function(object, precision = 7, hpd_threshold = 1.5e7, ...) {
                                ifelse(is.infinite(yupper), vals, (vals + yupper) / 2.)))
 
   if (qyde > 0) {
-    ytrans    <- eval(parse(text = object$ytrans))
+    # Claude Opus 5.5 High 2026-12-12          1 line
+    ytrans    <- bormYtrans(object)   # function, or text from older fits
     ytransmat <- ytrans(ylevels)
     if (! is.matrix(ytransmat)) ytransmat <- matrix(ytransmat, ncol = 1)
     # Claude Sonnet 5 2026-11-23: myde is not stored -- recompute it

@@ -1,7 +1,7 @@
 Package: rmsb
 Title: Bayesian Regression Modeling Strategies
-Version: 2.0-0
-Date: 2026-12-07
+Version: 2.0-1
+Date: 2026-12-12
 Authors@R:
     c(person(given = "Frank",
            family = "Harrell",
@@ -29,7 +29,7 @@ Roxygen: list(markdown = TRUE)
 Biarch: true
 Depends:
     R (>= 3.4.0),
-    rms (>= 8.3-0)
+    rms (>= 8.3-1)
 Imports:
     methods,
     Rcpp (>= 0.12.0),
@@ -47,10 +47,13 @@ LinkingTo:
     StanHeaders (>= 2.18.0)
 Suggests:
     cmdstanr,
+    stanli,
+    posterior,
     rstantools,
     bayesplot,
     mice
 Additional_repositories:
-   https://mc-stan.org/r-packages/
+   https://mc-stan.org/r-packages/,
+   https://seantalts.r-universe.dev
 SystemRequirements: GNU make
 Config/roxygen2/version: 8.1.2

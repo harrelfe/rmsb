@@ -5,3 +5,5 @@ publish
 *.so
 inst/tests/*.out
 .DS_Store
+.claude
+

@@ -14,12 +14,14 @@
 ##'
 ##' When using the `cmdstan` backend, `cmdstanr` will need to compile the Stan code once per computer, only recompiling when the Stan source code changes. By default the compiled code is stored in directory `.rmsb` under your home directory. Specify `options(rmsbdir=)` to specify a different location.
 ##'
+##' The `stanli` backend uses the `stanli` package (installed from <https://seantalts.r-universe.dev>, followed once by `stanli::stanli_install()`), a Stan interpreter that needs no C++ toolchain and compiles the model in a fraction of a second. It runs the same Stan code and Stan's own NUTS sampler. `stanli` cannot run Stan's optimizer without the change-of-variables Jacobian, so posterior modes (`method='both'` or `'optimizing'`) are always computed with the package's precompiled `rstan` model, giving exactly the modes `backend='rstan'` gives. Because `stanli`'s own default random number seed is fixed, `borm()` draws a seed from R's random number stream when `sampling.args` does not contain `seed`, so `set.seed()` makes `stanli` fits reproducible.
+##'
 ##' If you want to run MCMC sampling even when no inputs or Stan code have changed, i.e., to use a different random number seed for the sampling process when you did not specify `sampling.args(seed=...)`, remove the `file` before running `borm`.
 ##'
 ##' Set `options(rmsbmsg=FALSE)` to suppress certain information messages.
 ##' @param formula an R formula object that can use `rms` package enhancements such as the restricted interaction operator, and may include `cluster()` and (together with `cluster()`) `mix_re()` terms
 ##' @param yde formula specifying the model predictors for which a Y-dependent effect is to be estimated, with no left-hand-side variable, paralleling [blrm()]'s own `ppo` argument exactly (including that its predictors may, and usually will, overlap those in `formula`). Must be accompanied by `ytrans`. If a predictor in `yde` is not in `formula`, it contributes only a Y-dependent effect, no constant (proportional-odds) one.
-##' @param ytrans a function of one argument, `y`, specifying the shape(s) of the Y-dependent effect(s) for the predictors in `yde`, paralleling [blrm()]'s own `cppo` argument but generalized to allow more than one shape at once, or the character string `'all'` for a fully saturated (no-smoothness-assumption) Y-dependent effect: one free `tau` parameter per modeled intercept except the first (which is left at an implicit zero deviation, needed for identifiability when a `yde` predictor is also in `formula`, the usual case), i.e. `k-1` free parameters per `yde` predictor for `k` modeled intercepts -- matching [rms::orm()]'s own identical `ytrans='all'` shortcut exactly (same construction, same anchoring, same `k <= 50` and no-censoring restrictions below). `ytrans='all'` does not support censored Y, and requires `k <= 50` (the number of distinct Y values, for computational reasons). Otherwise, when `ytrans` is a function: it is called on the distinct, ordered Y values seen in the data (`y`'s own values need not be the complete set, or in any particular order -- `ytrans` must work correctly on an arbitrary subset/order of Y values, since it is also called later, e.g. for contrasts, on individual Y values) and must return either a plain vector (one Y-dependent shape) or a matrix with one or more columns (several simultaneous Y-dependent shapes), one row (or value) per element of `y`. `ytrans` is used exactly as written for every purpose a user or `borm()`'s own methods will see (storage, `bormStats()`, `predict.borm()`), with no centering -- so `tau`, the coefficient `borm()` reports, is directly interpretable as "per unit of `ytrans(y)`, per unit of the `yde` predictor," independent of the sample means of `y`, the `yde` predictors, or any other covariate; an earlier version centered `ytrans` automatically, which was reversed after confirming directly that it silently distorted the *other*, ordinary (non-`yde`) coefficient(s) for any predictor appearing in both `yde` and the main formula -- the common case, since a Y-dependent effect is normally an extension of an ordinary effect, not a separate one -- while providing no measurable sampling benefit. Internally (invisible to the user, and not reflected in the stored/reported `tau`), `ytrans(y)` IS still divided by its own SD over the observed Y values before being given to Stan, purely for numerical safety -- confirmed directly that skipping this is not safe: with no scaling at all, a `ytrans` producing values in roughly the hundreds or more (`ytrans=function(y) 100*y` on data with `y` up to about 10, for example) crashed R outright (a Stan optimizer segfault), while values up to the tens did not. A single-column `ytrans` applied to a single `yde` predictor reduces mathematically to `blrm()`'s own `cppo` mechanism. Must be accompanied by `yde`. When `ytrans` is a user-specified function, it is recommended to mean-center any column it produces, using that column's own sample mean, when the uncentered column's values have a mean far from zero. See the Examples section below, where the means are computed and stored for later use. When `ytrans` produces column names, these are used as part of the names given to the `tau` parameters.
+##' @param ytrans a function of one argument, `y`, specifying the shape(s) of the Y-dependent effect(s) for the predictors in `yde`, paralleling [blrm()]'s own `cppo` argument but generalized to allow more than one shape at once, or the character string `'all'` for a fully saturated (no-smoothness-assumption) Y-dependent effect: one free `tau` parameter per modeled intercept except the first (which is left at an implicit zero deviation, needed for identifiability when a `yde` predictor is also in `formula`, the usual case), i.e. `k-1` free parameters per `yde` predictor for `k` modeled intercepts -- matching [rms::orm()]'s own identical `ytrans='all'` shortcut exactly (same construction, same anchoring, same `k <= 50` and no-censoring restrictions below). `ytrans='all'` does not support censored Y, and requires `k <= 50` (the number of distinct Y values, for computational reasons). Otherwise, when `ytrans` is a function: it is called on the distinct, ordered Y values seen in the data (`y`'s own values need not be the complete set, or in any particular order -- `ytrans` must work correctly on an arbitrary subset/order of Y values, since it is also called later, e.g. for contrasts, on individual Y values) and must return either a plain vector (one Y-dependent shape) or a matrix with one or more columns (several simultaneous Y-dependent shapes), one row (or value) per element of `y`. `ytrans` is used exactly as written for every purpose a user or `borm()`'s own methods will see (storage, `bormStats()`, `predict.borm()`), with no centering -- so `tau`, the coefficient `borm()` reports, is directly interpretable as "per unit of `ytrans(y)`, per unit of the `yde` predictor," independent of the sample means of `y`, the `yde` predictors, or any other covariate; an earlier version centered `ytrans` automatically, which was reversed after confirming directly that it silently distorted the *other*, ordinary (non-`yde`) coefficient(s) for any predictor appearing in both `yde` and the main formula -- the common case, since a Y-dependent effect is normally an extension of an ordinary effect, not a separate one -- while providing no measurable sampling benefit. Internally (invisible to the user, and not reflected in the stored/reported `tau`), `ytrans(y)` IS still divided by its own SD over the observed Y values before being given to Stan, purely for numerical safety -- confirmed directly that skipping this is not safe: with no scaling at all, a `ytrans` producing values in roughly the hundreds or more (`ytrans=function(y) 100*y` on data with `y` up to about 10, for example) crashed R outright (a Stan optimizer segfault), while values up to the tens did not. A single-column `ytrans` applied to a single `yde` predictor reduces mathematically to `blrm()`'s own `cppo` mechanism. Must be accompanied by `yde`. When `ytrans` is a user-specified function, it is recommended to mean-center any column it produces, using that column's own sample mean, when the uncentered column's values have a mean far from zero. See the Examples section below, where the means are computed and stored for later use. When `ytrans` produces column names, these are used as part of the names given to the `tau` parameters. A user-supplied `ytrans` is stored in the fit object after being processed by [Hmisc::compactFunction()], so it must be self-contained: supply auxiliary values such as means as argument defaults (e.g., `formals(yt)$bar <- mean(y)`) rather than referring to objects in the workspace, otherwise an error results.
 ##' @param data a data frame; defaults to using objects from the calling environment
 ##' @param subset a logical vector or integer subscript vector specifying which subset of data should be used
 ##' @param na.action default is `na.delete` to remove missings and report on them
@@ -31,7 +33,7 @@
 ##' @param rsdsd applies only to `psigma=1` and is the scale parameter for the half-t distribution for the random-intercept SD (or `sigma1`), defaulting to 1. When `mix_re` is used, `rsdsd` is also reused, regardless of `psigma`, as the scale of a `normal(0, rsdsd)` prior for `sigma2` (which, unlike `sigma1`, may be negative) -- a reasonable default rather than something `orm.rfit()` (rms internal) itself specifies, since that function is a pure MLE with no prior on `sigma2` at all.
 ##' @param pcontrast a list specifying contrasts that are to be given Gaussian prior distributions, with exactly the syntax and semantics of [blrm()]'s own `pcontrast` argument; see its documentation for full details and examples.
 ##' @param npcontrast a list specifying contrasts on `tau` (the `yde` coefficient matrix), `beta`, or both, to be given Gaussian prior distributions, with the same named-predictor-setting-list/`contrast=expression()` syntax as `pcontrast` (see [blrm()]'s own `pcontrast` documentation), plus an optional `ycut` -- a single Y value applied to every named setting, or a named vector/list giving a different Y value per named setting -- specifying the Y value at which each setting's `tau` contribution is evaluated; a setting with no `ycut` contributes a pure-`beta` row. Requires `yde`/`ytrans` to be given; it is an error to supply `npcontrast` otherwise.
-##' @param backend set to `cmdstan` to use `cmdstan` through the R `cmdstanr` package instead of the default `rstan`. You can also specify this with a global option `rmsb.backend`.
+##' @param backend set to `cmdstan` to use `cmdstan` through the R `cmdstanr` package, or to `stanli` to use the `stanli` package, instead of the default `rstan`. You can also specify this with a global option `rmsb.backend`.
 ##' @param iter number of posterior samples per chain for [rstan::sampling()] to run, counting warmups
 ##' @param warmup number of warmup iterations to discard. Default is `iter`/2.
 ##' @param chains number of separate chains to run
@@ -40,18 +42,18 @@
 ##' @param x set to `FALSE` to not store the design matrix in the fit. `x=TRUE` is needed if running `bormStats`/`print.borm` for example -- when `yde`/`ytrans` are also given, `x=TRUE` additionally stores `z`, the `yde` design matrix, which `bormStats` also needs.
 ##' @param y set to `FALSE` to not store the response variable in the fit
 ##' @param loo set to `FALSE` to not run `loo` and store its result as object `loo` in the returned object. `loo` defaults to `FALSE` if the sample size is greater than 1000.
-##' @param ppairs set to a file name to run `rstan` `pairs` or, if `backend='cmdstan'` `bayesplot::mcmc_pairs` and store the resulting png plot there. Set to `TRUE` instead to directly plot these diagnostics.
+##' @param ppairs set to a file name to run `rstan` `pairs` or, if `backend='cmdstan'` or `'stanli'`, `bayesplot::mcmc_pairs` and store the resulting png plot there. Set to `TRUE` instead to directly plot these diagnostics.
 ##' @param method set to `'optimizing'` to run the Stan optimizer and not do posterior sampling, `'both'` (the default) to run both the optimizer and posterior sampling, or `'sampling'` to run only the posterior sampling. Running `optimizing` is a way to obtain maximum likelihood estimates. When `cluster()` is present in the formula, `method` is automatically set to `'sampling'` as maximum likelihood estimates without marginalizing over the random effects do not make sense.
 ##' @param inito initial value for optimization. The default is the `rstan` default `'random'`. Frequently specifying `inito=0` will benefit when the number of distinct Y categories grows.
 ##' @param inits initial value for sampling, defaults to `inito`
 ##' @param standata set to `TRUE` to return the Stan data list and not run the model
 ##' @param debug set to `TRUE` to output timing and progress information to /tmp/debug.txt
 ##' @param file a file name for a `saveRDS`-created file containing or to contain the saved fit object. If `file` is specified and the file does not exist, it will be created right before the fit object is returned, less the large `rstan` object. If the file already exists and its inputs are unchanged, the previously stored fit object is immediately returned and no new calculations are done.
-##' @param sampling.args a list containing parameters to pass to [rstan::sampling()] or to the `cmdstanr` `sample` function, other than `iter, warmup, chains, refresh, init`, which are already arguments to `borm`. A good use of this is `sampling.args=list(seed=3)` to get reproducible sampling. If Stan reports many divergent transitions -- which can happen for near-separated data, e.g. two groups whose Y distributions barely overlap -- try `sampling.args=list(control=list(adapt_delta=0.995, max_treedepth=15))` (for `rstan`; `cmdstanr`'s `sample()` takes `adapt_delta`/`max_treedepth` directly rather than nested in `control`) before concluding the model itself is wrong: in one such case this cut divergent transitions by about 85% with no change to the model or data. This is not `borm()`'s own default because it roughly doubles sampling time on an otherwise well-behaved fit for no benefit (confirmed directly: 2.4x slower, identical zero divergences, on ordinary non-separated data) -- raise it only when you actually see divergence warnings.
+##' @param sampling.args a list containing parameters to pass to [rstan::sampling()], to the `cmdstanr` `sample` function, or to `stanli::sample_model()`, other than `iter, warmup, chains, refresh, init`, which are already arguments to `borm`. For `backend='stanli'` the `rstan`/`cmdstanr` names `adapt_delta`, `max_treedepth` (also inside `control=list()`), `stepsize`, and `cores` are translated to `stanli`'s `delta`, `max_depth`, `step_size`, and `parallel_chains`; other elements are passed unchanged. A good use of this is `sampling.args=list(seed=3)` to get reproducible sampling. If Stan reports many divergent transitions -- which can happen for near-separated data, e.g. two groups whose Y distributions barely overlap -- try `sampling.args=list(control=list(adapt_delta=0.995, max_treedepth=15))` (for `rstan`; `cmdstanr`'s `sample()` takes `adapt_delta`/`max_treedepth` directly rather than nested in `control`) before concluding the model itself is wrong: in one such case this cut divergent transitions by about 85% with no change to the model or data. This is not `borm()`'s own default because it roughly doubles sampling time on an otherwise well-behaved fit for no benefit (confirmed directly: 2.4x slower, identical zero divergences, on ordinary non-separated data) -- raise it only when you actually see divergence warnings.
 ##' @param showopt set to `TRUE` to show Stan optimizer output
 ##' @param cores_loo number of cores for [loo::loo()]'s own internal Pareto-smoothing computation (passed as its `cores` argument, for both backends). Defaults to `1`, not to the number of cores `options('mc.cores')` may be set to for other purposes (e.g. parallelizing chains), because `loo()` tries to fork the R session whenever `cores > 1`, and forking is unavailable in some environments -- e.g. the Positron IDE -- causing `loo()` to fail with an uninformative "loo failed" warning until that error is actually surfaced. Increase this only when you know forking is safe in your environment.
-##' @param ... passed to [rstan::optimizing()] or the `cmdstanr` optimizing function. `sampling.args` is usually used instead.
-##' @return an `rms` fit object of class `borm`, `rmsb`, `rms`, closely paralleling [blrm()]'s own return value (see its documentation); also contains `rstan` or `cmdstanr` results under the name `rstan`.
+##' @param ... passed to [rstan::optimizing()] (also for `backend='stanli'`) or the `cmdstanr` optimizing function. `sampling.args` is usually used instead.
+##' @return an `rms` fit object of class `borm`, `rmsb`, `rms`, closely paralleling [blrm()]'s own return value (see its documentation); also contains `rstan`, `cmdstanr`, or `stanli` sampling results under the name `rstan`.
 ##' @examples
 ##' \dontrun{
 ##'   getHdata(titanic3)
@@ -88,8 +90,10 @@
 ##'   f <- borm(y ~ rcs(x1, 4) + x2, ~ x1, ytrans=yt)
 ##'
 ##'   # In some cases a vector of means will be needed:
-##'   yt <- function(y, bar) cbind(a=fun1(y) - bar[1], b=fun2(y) - bar[2])
-##'   formals(yt)$bar <- c(mean(fun1(y)), mean(fun2(y)))
+##'   # ytrans must be self-contained: compute everything it needs inside
+##'   # the function or pass it as an argument default
+##'   yt <- function(y, bar) cbind(a=sqrt(y) - bar[1], b=log(y) - bar[2])
+##'   formals(yt)$bar <- c(mean(sqrt(y)), mean(log(y)))
 ##'
 ##'   # When using a spline function it may be advisable to use an
 ##'   # orthogonal basis that is nicely scaled, perhaps natural splines.
@@ -104,7 +108,7 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
                  conc = 1. / (0.8 + 0.35 * max(k, 3)),
                  psigma = 1, rsdmean = if (psigma == 1) 0 else 1,
                  rsdsd = 1, tausd = 10, pcontrast = NULL, npcontrast = NULL,
-                 backend = c("rstan", "cmdstan"),
+                 backend = c("rstan", "cmdstan", "stanli"),
                  iter = 2000, warmup = iter / 2, chains = 4, refresh = 0,
                  progress = if (refresh > 0) "stan-progress.txt" else "",
                  x = TRUE, y = TRUE, loo = n <= 1000, ppairs = NULL,
@@ -132,6 +136,12 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
   } else {
     match.arg(backend)
   }
+  # Claude Opus 5.5 High 2026-12-12          4 lines
+  # Fail before any work if the stanli backend's packages are absent
+  # (posterior is needed for stanli's draws and diagnostics).
+  if (backend == "stanli" && !(requireNamespace("stanli", quietly = TRUE) &&
+                               requireNamespace("posterior", quietly = TRUE)))
+    stop("backend='stanli' requires the stanli (https://seantalts.r-universe.dev) and posterior packages")
 
   if (backend == "cmdstan") {
     rmsbdir <- getOption("rmsbdir")
@@ -395,6 +405,8 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
         "}"
       )))
     }
+    # Claude Opus 5.5 High 2026-12-12          1 line
+    ytrans <- Hmisc::compactFunction(ytrans, "ytrans")  # self-contained, no captured environment
     ytransmat <- ytrans(ylev)
     if (!is.matrix(ytransmat)) ytransmat <- matrix(ytransmat, ncol = 1)
     if (NROW(ytransmat) != length(ylev)) {
@@ -538,7 +550,12 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
       mod <- stanmodels[[fitter]]
       stancode <- rstan::get_stancode(mod)
     },
-    cmdstan = {
+    # Claude Opus 5.5 High 2026-12-12          3 lines
+    # stanli samples from the same .stan file as cmdstan; its posterior
+    # modes come from the precompiled rstan model (stanli's optimizer
+    # always includes the Jacobian, so it cannot give the same modes).
+    cmdstan = , stanli = {
+      if (backend == "stanli") mod <- stanmodels[[fitter]]
       sfile <- file.path(
         system.file(package = "rmsb"), "stan",
         paste0(fitter, ".stan")
@@ -551,13 +568,16 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
     d, pcontrast, inito, inits, iter, warmup, chains, loo, ppairs, method,
     stancode, sampling.args, ...
   )
+  # Claude Opus 5.5 High 2026-12-12          1 line
+  # Include the backend so a cached fit is reused only for the same backend
+  hashobj <- c(hashobj, list(backend = backend))
   datahash <- digest::digest(hashobj)
   if (length(prevhash) && prevhash == datahash) {
     # Claude Sonnet 5 2026-11-21          2 lines
     # Re-hydrate ytrans from its deparsed text, same as blrm.r does for
     # a cached cppo -- a returned cache hit must have a real function
     # there, not the bare string it was stored as.
-    if (length(prevfit$ytrans)) prevfit$ytrans <- eval(parse(text = prevfit$ytrans))
+    if (length(prevfit$ytrans)) prevfit$ytrans <- bormYtrans(prevfit)
     return(prevfit)
   }
   hashobj <- NULL
@@ -603,17 +623,14 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
     sformula = sformula, zsformula = zsformula,
     pcontrast = pcontrast, npcontrast = npcontrast,
     # Claude Sonnet 5 2026-11-21          3 lines
-    # yde: qyde (0 when yde absent) and the (possibly wrapped,
-    # center/scale-baked-in) ytrans deparsed as text -- same convention
-    # as blrm's own cppo=deparse(cppo), to avoid serializing a huge
-    # captured environment; re-hydrated with eval(parse(text=...)) the
-    # same way blrm.r re-hydrates a cached cppo (see borm()'s own file
-    # caching block above). myde is NOT stored (Claude Sonnet 5
+    # yde: qyde (0 when yde absent) and ytrans, a function made
+    # self-contained by Hmisc::compactFunction() (Claude Opus 5.5 High
+    # 2026-12-12; previously deparsed text -- see bormYtrans()). myde is NOT stored (Claude Sonnet 5
     # 2026-11-23: matches rms::orm()'s own convention -- recomputed as
     # ncol(ytransmat) everywhere it's needed, so there is only one
     # place, ytransmat itself, that can disagree with reality).
     yde = yde, qyde = qyde,
-    ytrans = if (qyde > 0) deparse(ytrans), zbar = zbar
+    ytrans = if (qyde > 0) ytrans, zbar = zbar
   )
 
   fo <- fit.object
@@ -653,13 +670,16 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
 
   if (method != "sampling") {
     d$conc <- 1.0 # see borm()'s own documentation: closer to MLE for optimizing
+    # Claude Opus 5.5 High 2026-12-12          1 line
+    # stanli: modes come from the precompiled rstan model (mod), see above
+    obackend <- if (backend == "stanli") "rstan" else backend
     if (showopt) {
-      g <- switch(backend,
+      g <- switch(obackend,
         rstan   = rstan::optimizing(mod, data = d, init = inito, ...),
         cmdstan = mod$optimize(data = d, init = if (!all(inito == "random")) inito, ...)
       )
     } else {
-      if (backend == "rstan") {
+      if (obackend == "rstan") {
         capture.output(g <- rstan::optimizing(mod, data = d, init = inito, ...))
       } else {
         capture.output(g <- mod$optimize(
@@ -669,7 +689,7 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
       }
     }
     d$conc <- conc # restore
-    rc <- switch(backend,
+    rc <- switch(obackend,
       rstan = g$return_code,
       cmdstan = g$return_codes()
     )
@@ -683,7 +703,7 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
         return_code = rc, hessian = NULL
       )
     } else {
-      parm <- switch(backend,
+      parm <- switch(obackend,
         rstan = g$par,
         cmdstan = g$mle()
       )
@@ -706,7 +726,7 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
       names(alphas) <- if (nrp == 1) "Intercept" else paste0("y>=", ylev[-1])
       opt <- list(
         coefficients = c(alphas, betas, taus),
-        deviance = -2 * switch(backend,
+        deviance = -2 * switch(obackend,
           rstan = g$value,
           cmdstan = g$lp()
         ),
@@ -724,6 +744,10 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
   sigmaname <- if (use_mre) c("sigma1", "sigma2") else "sigmag"
   incpars <- c("alpha", "beta", if (qyde > 0) "tau", if (length(cluster)) c("gamma", sigmaname),
                if (backend == "rstan" & loo) "log_lik")
+
+  # Claude Opus 5.5 High 2026-12-12          1 line
+  # stanli takes the data at model construction (milliseconds; no C++ compile)
+  if (backend == "stanli") smodel <- stanli::stanli_model(file = sfile, data = d)
 
   stime <- system.time({
     args <- switch(backend,
@@ -752,11 +776,18 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
           init = if (!all(inits == "random")) inits
         ),
         sampling.args
+      ),
+      # Claude Opus 5.5 High 2026-12-12          5 lines
+      stanli = c(
+        list(smodel, warmup = warmup, samples = iter - warmup,
+             chains = chains, refresh = refresh),
+        stanliSampleArgs(smodel, inits, sampling.args, chains)
       )
     )
     g <- switch(backend,
       rstan   = do.call(rstan::sampling, args),
-      cmdstan = do.call(mod$sample, args)
+      cmdstan = do.call(mod$sample, args),
+      stanli  = do.call(stanli::sample_model, args)
     )
   })
   sampling_time <- unname(stime["elapsed"])
@@ -768,8 +799,10 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
   if (progress != "") sink()
 
   draws <- switch(backend,
-    cmdstan = {
-      draws <- g$draws()
+    # Claude Opus 5.5 High 2026-12-12          2 lines
+    # stanli:: prefix needed: attaching posterior masks stanli's as_draws_array
+    cmdstan = , stanli = {
+      draws <- if (backend == "stanli") stanli::as_draws_array(g) else g$draws()
       nam <- dimnames(draws)[[3]]
       regx <- paste(paste0("^", incpars, "\\["), collapse = "|")
       nam <- nam[grep(regx, nam)]
@@ -856,7 +889,9 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
       Loo <- tryCatch(
         switch(backend,
           rstan = rstan::loo(g, cores = cores_loo),
-          cmdstan = g$loo(cores = cores_loo)
+          cmdstan = g$loo(cores = cores_loo),
+          # Claude Opus 5.5 High 2026-12-12          1 line
+          stanli = loo::loo(g, cores = cores_loo)   # loo.stanli_fit reads log_lik
         ),
         # Claude Sonnet 5 2026-11-23          1 line
         # Capture the real error message instead of discarding it --
@@ -897,13 +932,16 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
         diagnostic_summary = g$diagnostic_summary(),
         summary = as.data.frame(g$summary(variables = vsum))
       )
-    }
+    },
+    # Claude Opus 5.5 High 2026-12-12          1 line
+    stanli = diagnostics <- stanliDiagnostics(g, setdiff(incpars, "gamma"))
   )
 
   debug(6)
 
   if (length(ppairs)) {
-    if (backend == "cmdstan") {
+    # Claude Opus 5.5 High 2026-12-12          1 line
+    if (backend %in% c("cmdstan", "stanli")) {
       if (!requireNamespace("bayesplot", quietly = TRUE)) {
         stop("bayesplot package must be installed if using ppairs and cmdstan")
       }
@@ -914,7 +952,11 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
         rstan = pairs(g, pars = c(al[1], be, clparm)),
         cmdstan = print(bayesplot::mcmc_pairs(g$draws(c(al[1], be, clparm)),
           np = bayesplot::nuts_params(g)
-        ))
+        )),
+        # Claude Opus 5.5 High 2026-12-12          3 lines
+        stanli = print(bayesplot::mcmc_pairs(
+          posterior::subset_draws(stanli::as_draws_array(g), variable = c(al[1], be, clparm)),
+          np = bayesplot::nuts_params(g)))
       ),
       error = function(...) list(fail = TRUE)
     )
@@ -1069,7 +1111,7 @@ bormTauFetch <- function(fit, intercept, what = c('tau', 'nontau', 'both')) {
          "to have been made with x=TRUE (which also stores z, the yde ",
          "design matrix)")
   qyde   <- fit$qyde
-  ytrans <- if(is.function(fit$ytrans)) fit$ytrans else eval(parse(text = fit$ytrans))
+  ytrans <- bormYtrans(fit)
   ytransmat <- ytrans(fit$yunique)
   if(! is.matrix(ytransmat)) ytransmat <- matrix(ytransmat, ncol = 1)
   myde   <- ncol(ytransmat)
@@ -1209,8 +1251,10 @@ bormGetNewdata <- function(object, dots) {
   if (!length(nd)) {
     nms <- names(dots)
     unnamed <- if (length(nms)) which(nms == "") else seq_along(dots)
-    dfidx <- unnamed[sapply(unnamed, function(i) is.data.frame(dots[[i]]))]
-    if (length(dfidx)) nd <- dots[[dfidx[1]]]
+    # Claude Opus 5.5 High 2026-12-12          2 lines
+    # Also accept a plain list of settings, as summary.rms() passes
+    dfidx <- unnamed[sapply(unnamed, function(i) is.list(dots[[i]]))]
+    if (length(dfidx)) nd <- as.data.frame(dots[[dfidx[1]]])
   }
   if (!length(nd)) nd <- do.call(rms::gendata, c(list(object), dots))
   nd
@@ -1283,6 +1327,16 @@ bormBlrmDelegate <- function(object) {
 ##' @return the `n x qyde` `yde` design matrix
 ##' @author Frank Harrell
 ##' @noRd
+# Claude Opus 5.5 High 2026-12-12          7 lines
+# Return a borm fit's ytrans as a function.  borm() stores it as a
+# function made self-contained by Hmisc::compactFunction(); fits made by
+# rmsb <= 2.0-0 stored it as deparsed text, which is parsed here in
+# globalenv() so the caller's frame is not captured.
+bormYtrans <- function(object) {
+  yt <- object$ytrans
+  if (is.character(yt)) eval(parse(text = yt), globalenv()) else yt
+}
+
 bormYdeZ <- function(object, newdata) {
   zatr <- object$zDesign
   nd2 <- newdata
@@ -1363,19 +1417,8 @@ bormPredictYde <- function(object, ..., Zmatrix = TRUE, zcppo = TRUE,
   Z <- bormYdeZ(object, nd)
 
   qyde <- object$qyde
-  # ytrans is stored deparsed (object$ytrans = deparse(ytrans) in
-  # borm() itself), the same convention blrm.r uses for cppo, to avoid
-  # serializing a captured environment -- EXCEPT on a file= cache hit,
-  # where borm() itself already re-hydrates object$ytrans into a real
-  # function before returning (so a cache-hit object's own predict()
-  # call doesn't have to). Fixed a pre-existing bug, found while
-  # testing ytrans='all' but not specific to it (confirmed directly
-  # with an ordinary custom ytrans too): unconditionally re-parsing
-  # object$ytrans as text failed with "cannot coerce type 'closure' to
-  # vector of type 'character'" whenever object was a cache-hit fit,
-  # since object$ytrans was already a function there, not text.
-  ytrans <- if (is.function(object$ytrans)) object$ytrans
-            else eval(parse(text = object$ytrans))
+  # Claude Opus 5.5 High 2026-12-12          1 line
+  ytrans <- bormYtrans(object)   # function, or text from older fits
   ylevels <- object$yunique
   ytransmat <- ytrans(ylevels)
   # Claude Sonnet 5 2026-11-16          2 lines
@@ -1716,8 +1759,7 @@ bormStats <- function(fit, ns = 400, prob = 0.95, pl = FALSE,
     # Same fix as bormPredictYde()'s own: f$ytrans is already a real
     # function (not text) on a file= cache-hit object -- see that
     # function's own comment for the confirmed failure this avoids.
-    ytransfn <- if (is.function(f$ytrans)) f$ytrans
-                else eval(parse(text = f$ytrans))
+    ytransfn <- bormYtrans(f)
     ytransmat <- ytransfn(ylev)
     # Claude Sonnet 5 2026-11-16          2 lines
     # ytrans is stored raw -- wrap a plain-vector result into a matrix,

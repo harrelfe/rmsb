@@ -154,6 +154,9 @@ g <- switch(object$backend,
               rownames(d)   <- if(n.impute == 1) nams else paste0(paste0('Imputation ', imp, ': '), nams)
               d
             },
+            # Claude Opus 5.5 High 2026-12-12          1 line
+            # stanliDiagnostics() stores the same structure as cmdstan
+            stanli = ,
             cmdstan = function(d, imp) {
               if(n.impute > 1) cat('\nImputation', imp, '\n\n')
               cat(d$message, sep='\n')
@@ -195,6 +198,59 @@ g <- switch(object$backend,
 ##' @author Frank Harrell
 ##' @export
 stanGet <- function(object) object$rstan
+
+# Claude Opus 5.5 High 2026-12-12          entire block
+# Internal helpers for backend='stanli' (top level so any fitter can use them).
+
+## Translate a fitter's sampling.args and inits into stanli::sample_model()
+## arguments.  rstan/cmdstanr names are mapped to stanli's; a seed is drawn
+## from R's random stream when none is given, because stanli's own default
+## (seed = 1) would give identical draws on every run.  inits follow
+## cmdstanr's conventions: 'random' (stanli's default radius 2), a number
+## (the radius; 0 starts every parameter at 0 on the unconstrained scale), a
+## named list (used for every chain), a list of per-chain lists, or a
+## function, called once per chain with chain_id when it takes an argument.
+## Parameters left out of a list start at random, as in rstan.
+stanliSampleArgs <- function(model, inits, sampling.args, chains) {
+  a <- sampling.args
+  if (length(a$control)) a <- c(a[names(a) != "control"], a$control)
+  map <- c(adapt_delta = "delta", max_treedepth = "max_depth",
+           stepsize = "step_size", cores = "parallel_chains")
+  i <- names(a) %in% names(map)
+  names(a)[i] <- map[names(a)[i]]
+  if (!length(a$seed)) a$seed <- sample.int(.Machine$integer.max, 1L)
+  if (is.character(inits)) {
+    if (all(inits == "0")) a$init_radius <- 0
+    else if (!all(inits == "random")) stop("inits must be 'random', '0', a number, a list, or a function")
+  } else if (is.numeric(inits) && length(inits) == 1L) {
+    a$init_radius <- inits
+  } else {
+    il <- if (is.function(inits)) {
+      lapply(seq_len(chains), function(i)
+        if (length(formals(inits))) inits(chain_id = i) else inits())
+    } else if (length(names(inits))) rep(list(inits), chains) else inits
+    if (length(il) != chains) stop("inits must have one list per chain")
+    a$init <- do.call(rbind, lapply(il, function(v)
+      stanli::unconstrain(model, v, partial = TRUE, ignore_unknown = TRUE)))
+  }
+  a
+}
+
+## Diagnostics for a stanli NUTS fit, stored with the same structure as the
+## cmdstan backend's (message, diagnostic_summary, summary) so that stanDx()
+## prints both alike.  E-BFMI uses cmdstanr's formula.
+stanliDiagnostics <- function(g, vsum) {
+  energy <- matrix(g$sampler[, , "energy__"], nrow = dim(g$sampler)[1])
+  list(
+    message = utils::capture.output(stanli::stanli_diagnose(g)),
+    diagnostic_summary = list(
+      num_divergent     = g$report$n_divergent,
+      num_max_treedepth = g$report$n_max_treedepth,
+      ebfmi = apply(energy, 2, function(x) (sum(diff(x)^2) / length(x)) / stats::var(x))),
+    summary = as.data.frame(posterior::summarise_draws(
+      posterior::subset_draws(stanli::as_draws_array(g), variable = vsum)))
+  )
+}
 
 ##' Extract Bayesian Summary of Coefficients
 ##'
@@ -435,6 +491,8 @@ stanDxplot <- function(x, which=NULL, rstan=FALSE, previous=TRUE,
 
   if(! length(which)) which <- x$betas
   s <- x$rstan
+  # Claude Opus 5.5 High 2026-12-12          1 line
+  if(inherits(s, 'stanli_fit')) s <- stanli::as_stanfit(s)   # rstan-compatible, no compile
   if(length(s)) return(rstan::traceplot(s, pars=which, ...))
 
   if(! previous)
@@ -619,8 +677,7 @@ getParamCoef <- function(fit, posterior.summary=c('mean', 'median', 'mode'),
     # needed no change once ntau itself is computed correctly for
     # either type.
     ntau <- if(inherits(fit, 'borm') && length(fit$qyde) && fit$qyde > 0) {
-      ytrans <- if(is.function(fit$ytrans)) fit$ytrans
-                else eval(parse(text=fit$ytrans))
+      ytrans <- bormYtrans(fit)
       ytransmat <- ytrans(fit$yunique)
       if(! is.matrix(ytransmat)) ytransmat <- matrix(ytransmat, ncol=1)
       fit$qyde * ncol(ytransmat)
