@@ -37,7 +37,7 @@
 ##' @param iter number of posterior samples per chain for [rstan::sampling()] to run, counting warmups
 ##' @param warmup number of warmup iterations to discard. Default is `iter`/2.
 ##' @param chains number of separate chains to run
-##' @param refresh see [rstan::sampling()] and [cmdstanr::sample()]. The default is 0, indicating that no progress notes are output. If `refresh > 0` and `progress` is not `''`, progress output will be appended to file `progress`.
+##' @param refresh see [rstan::sampling()], [cmdstanr::sample()], and `stanli::sample_model()`: a progress line is written every `refresh` iterations of each chain. The default is 0, which turns off per-iteration progress lines; `cmdstan` still reports when each chain finishes, and `stanli`, which would print nothing at all with `refresh=0`, is instead given `refresh=iter` so that it shows, as sampling proceeds, the first and last iteration of the warmup and sampling phases for each chain, followed by each chain's warmup, sampling, and total elapsed times. Any `refresh > 0` is passed to `stanli` unchanged. If `refresh > 0` and `progress` is not `''`, progress output will be appended to file `progress` (for `stanli` as well as `rstan`).
 ##' @param progress see `refresh`. Defaults to `''` if `refresh = 0`.
 ##' @param x set to `FALSE` to not store the design matrix in the fit. `x=TRUE` is needed if running `bormStats`/`print.borm` for example -- when `yde`/`ytrans` are also given, `x=TRUE` additionally stores `z`, the `yde` design matrix, which `bormStats` also needs.
 ##' @param y set to `FALSE` to not store the response variable in the fit
@@ -778,9 +778,12 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
         sampling.args
       ),
       # Claude Opus 5.5 High 2026-12-12          5 lines
+      # stanli prints nothing at refresh=0, while cmdstan still reports
+      # chain progress; refresh=iter gives each phase's first and last
+      # iteration per chain as sampling runs, plus stanli's timing
       stanli = c(
         list(smodel, warmup = warmup, samples = iter - warmup,
-             chains = chains, refresh = refresh),
+             chains = chains, refresh = if (refresh > 0) refresh else iter),
         stanliSampleArgs(smodel, inits, sampling.args, chains)
       )
     )

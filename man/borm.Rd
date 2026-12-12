@@ -78,7 +78,7 @@ borm(
 
 \item{chains}{number of separate chains to run}
 
-\item{refresh}{see \code{\link[rstan:sampling]{rstan::sampling()}} and \code{\link[cmdstanr:sample]{cmdstanr::sample()}}. The default is 0, indicating that no progress notes are output. If \code{refresh > 0} and \code{progress} is not \code{''}, progress output will be appended to file \code{progress}.}
+\item{refresh}{see \code{\link[rstan:sampling]{rstan::sampling()}}, \code{\link[cmdstanr:sample]{cmdstanr::sample()}}, and \code{stanli::sample_model()}: a progress line is written every \code{refresh} iterations of each chain. The default is 0, which turns off per-iteration progress lines; \code{cmdstan} still reports when each chain finishes, and \code{stanli}, which would print nothing at all with \code{refresh=0}, is instead given \code{refresh=iter} so that it shows, as sampling proceeds, the first and last iteration of the warmup and sampling phases for each chain, followed by each chain's warmup, sampling, and total elapsed times. Any \code{refresh > 0} is passed to \code{stanli} unchanged. If \code{refresh > 0} and \code{progress} is not \code{''}, progress output will be appended to file \code{progress} (for \code{stanli} as well as \code{rstan}).}
 
 \item{progress}{see \code{refresh}. Defaults to \code{''} if \code{refresh = 0}.}
 
