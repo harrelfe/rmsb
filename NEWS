@@ -1,4 +1,7 @@
-Changes for 2.0-1 (2026-12-12)
+Changes for 2.0-1 (2026-12-13)
+  * New function latex.borm (latex() method for borm fits): typesets the model in math notation with rms::latex.orm after replacing the posterior draws with point estimates (posterior mean, median or mode via posterior.summary=, as in summary() for rmsb fits) of the intercepts, betas and, for yde fits, tau; ytransmat is rebuilt from the stored ytrans, ytrans='all' is recognized, and random-intercept SDs are summarized from the draws. Test in inst/tests/latex.borm.r.
+  * borm: a ytrans returning a classed matrix, e.g. function(y) pol(y, 2), no longer risks failing because the rms class's [ method does not drop dimensions; the class is removed wherever ytrans is evaluated.
+  * borm: tau coefficients for unnamed (or partly named) ytrans columns are now named with g (one column) or g1, g2, ... instead of yt, yt1, yt2, ..., matching rms::orm() and the g used by rms::latex.orm(). Fits made with earlier versions should be refit; code that selects tau draws or coefficients by name (e.g. 'x * yt1') needs updating.
   * Added stanli backend for borm - see https://github.com/seantalts/stanli
   * borm: ytrans is now stored as a function processed by Hmisc::compactFunction instead of deparsed text, so constants keep full precision and every post-fit function gets the same form; fits made by earlier versions (text form) still work
   * borm: a ytrans that is not self-contained (refers to objects in the workspace) is now an error; supply such values as argument defaults, e.g. formals(yt)$bar <- mean(y)

@@ -679,6 +679,8 @@ getParamCoef <- function(fit, posterior.summary=c('mean', 'median', 'mode'),
     ntau <- if(inherits(fit, 'borm') && length(fit$qyde) && fit$qyde > 0) {
       ytrans <- bormYtrans(fit)
       ytransmat <- ytrans(fit$yunique)
+      # Claude Opus 5.5 2026-12-13          1 line
+      oldClass(ytransmat) <- NULL   # e.g. pol()'s class 'rms' keeps [ from dropping dims
       if(! is.matrix(ytransmat)) ytransmat <- matrix(ytransmat, ncol=1)
       fit$qyde * ncol(ytransmat)
     } else {

@@ -408,6 +408,8 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
     # Claude Opus 5.5 High 2026-12-12          1 line
     ytrans <- Hmisc::compactFunction(ytrans, "ytrans")  # self-contained, no captured environment
     ytransmat <- ytrans(ylev)
+    # Claude Opus 5.5 2026-12-13          1 line
+    oldClass(ytransmat) <- NULL   # e.g. pol()'s class 'rms' keeps [ from dropping dims
     if (!is.matrix(ytransmat)) ytransmat <- matrix(ytransmat, ncol = 1)
     if (NROW(ytransmat) != length(ylev)) {
       stop(
@@ -418,6 +420,8 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
     myde <- ncol(ytransmat)
     if (myde == 0) stop("ytrans must return at least one column")
     yv <- ytrans(ylev[Y[, 1]])
+    # Claude Opus 5.5 2026-12-13          1 line
+    oldClass(yv) <- NULL   # e.g. pol()'s class 'rms' keeps [ from dropping dims
     if (!is.matrix(yv)) yv <- matrix(yv, ncol = 1)
     yscale <- apply(yv, 2, sd)
     yscale[is.na(yscale) | yscale == 0] <- 1
@@ -1046,7 +1050,7 @@ bormYdeBT <- function(tauvec, qyde, myde, Rinv, zbar, ytransmat, yscale) {
 
 ##' Column Labels for a borm() ytransmat
 ##'
-##' Internal helper for [borm()]: labels for `tau`'s columns, using `ytransmat`'s own column names when the user's `ytrans` function supplied them (and they are unique), else generic `yt1, yt2, ...` labels (just `yt`, no number, when there is only one column).
+##' Internal helper for [borm()]: labels for `tau`'s columns, using `ytransmat`'s own column names when the user's `ytrans` function supplied them (and they are unique), else generic `g1, g2, ...` labels (just `g`, no number, when there is only one column), matching [rms::orm()].
 ##' @param ytransmat the `k x myde` `ytrans(ylev)` matrix
 ##' @param myde number of `ytrans` columns
 ##' @return a length-`myde` character vector
@@ -1059,11 +1063,12 @@ bormYdeColLab <- function(ytransmat, myde) {
   # ytrans <- function(y) cbind(y, y^2) gives colnames c("y", "") --
   # confirmed directly), not a deliberate user label; an empty name
   # (or no names at all) is diagnostic of this and falls back to
-  # generic yt1,yt2,... (or just "yt" for a single column). A fully-
+  # generic g1,g2,... (or just "g" for a single column, as rms::orm()
+  # names them; g is the symbol rms::latex.orm() uses for ytrans). A fully-
   # named set IS trusted as deliberate, but must be unique -- an error,
   # not a silent fallback, since a duplicate is almost certainly a
   # mistake the user would want to know about.
-  if(!length(cn) || any(cn == "")) cn <- if(myde == 1L) "yt" else paste0("yt", 1 : myde)
+  if(!length(cn) || any(cn == "")) cn <- if(myde == 1L) "g" else paste0("g", 1 : myde)
   else if(anyDuplicated(cn)) stop("ytrans's column names must be unique")
   cn
 }
@@ -1120,6 +1125,8 @@ bormTauFetch <- function(fit, intercept, what = c('tau', 'nontau', 'both')) {
   qyde   <- fit$qyde
   ytrans <- bormYtrans(fit)
   ytransmat <- ytrans(fit$yunique)
+  # Claude Opus 5.5 2026-12-13          1 line
+  oldClass(ytransmat) <- NULL   # e.g. pol()'s class 'rms' keeps [ from dropping dims
   if(! is.matrix(ytransmat)) ytransmat <- matrix(ytransmat, ncol = 1)
   myde   <- ncol(ytransmat)
   taunam <- bormYdeNames(colnames(fit$z), ytransmat, qyde, myde)
@@ -1428,6 +1435,8 @@ bormPredictYde <- function(object, ..., Zmatrix = TRUE, zcppo = TRUE,
   ytrans <- bormYtrans(object)   # function, or text from older fits
   ylevels <- object$yunique
   ytransmat <- ytrans(ylevels)
+  # Claude Opus 5.5 2026-12-13          1 line
+  oldClass(ytransmat) <- NULL   # e.g. pol()'s class 'rms' keeps [ from dropping dims
   # Claude Sonnet 5 2026-11-16          2 lines
   # ytrans is stored raw (no more auto-centering/scaling wrapper that
   # used to guarantee a matrix return) -- wrap a plain-vector result,

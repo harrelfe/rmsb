@@ -43,11 +43,11 @@ cat("blrm posterior means: x =", mean(f_blrm$draws[, "x"]),
 cat("borm posterior means: x =", mean(f_borm$draws[, "x"]),
     " x2=b =", mean(f_borm$draws[, "x2=b"]),
     # Claude Sonnet 5 2026-11-22, separator updated 2026-11-23
-    # Tau columns are named "<predictor> * yt" (single-column ytrans)
-    # or "<predictor> * yt1"/"yt2"/... (multi-column) -- confirmed
+    # Tau columns are named "<predictor> * g" (single-column ytrans)
+    # or "<predictor> * g1"/"g2"/... (multi-column) -- confirmed
     # directly via colnames(f_borm$draws); this test's own original
     # grep("ytrans", ...) predates that naming and never matched.
-    " tau =", mean(f_borm$draws[, grep("yt", colnames(f_borm$draws))]), "\n")
+    " tau =", mean(f_borm$draws[, grep(" \\* g[0-9]*$", colnames(f_borm$draws))]), "\n")
 cat("(expect close agreement throughout, within ordinary MCMC noise)\n")
 
 ## ----------------------------------------------------------------------
@@ -87,7 +87,7 @@ cat("PO-only  loo elpd:", f_po$loo$estimates["elpd_loo", "Estimate"], "\n")
 cat("yde      loo elpd:", f_yde$loo$estimates["elpd_loo", "Estimate"], "\n")
 cat("(expect the yde model's elpd to be substantially higher -- the true effect is strongly Y-dependent)\n")
 cat("yde tau posterior means:\n")
-print(colMeans(f_yde$draws[, grep("yt", colnames(f_yde$draws)), drop = FALSE]))
+print(colMeans(f_yde$draws[, grep(" \\* g[0-9]*$", colnames(f_yde$draws)), drop = FALSE]))
 
 ## ----------------------------------------------------------------------
 ## 3. predict.borm()'s type='x'/'lp' for a yde-fitted model: direct
@@ -110,7 +110,7 @@ alphaname <- paste0("y>=", ylevels[-1])[kint]
 ytransmat <- f_borm$ytrans(ylevels)   # ytrans is stored as a function
 if (!is.matrix(ytransmat)) ytransmat <- matrix(ytransmat, ncol = 1)
 manual <- co[alphaname] + co["x"] * 1 + co["x2=b"] * 1 +
-  co["x2=b * yt"] * 1 * ytransmat[kint + 1, 1]
+  co["x2=b * g"] * 1 * ytransmat[kint + 1, 1]
 cat("manual lp:", manual, " predict() lp:", lp, " diff:", manual - lp,
     " (expect ~0, machine epsilon)\n")
 
@@ -270,10 +270,11 @@ cat("print(f_print) completed without error\n")
 draws <- f_print$draws
 ylevp <- f_print$yunique
 kmidp <- f_print$interceptRef
-ytransmatp <- eval(parse(text = f_print$ytrans))(ylevp)
+# Claude Opus 5.5 2026-12-13          1 line
+ytransmatp <- f_print$ytrans(ylevp)   # ytrans is stored as a function
 if (!is.matrix(ytransmatp)) ytransmatp <- matrix(ytransmatp, ncol = 1)
 cnp <- colnames(draws)
-taunamp <- grep("yt", cnp, value = TRUE)
+taunamp <- grep(" \\* g[0-9]*$", cnp, value = TRUE)
 betanamp <- setdiff(cnp[-(1:f_print$non.slopes)], taunamp)
 i <- 1
 beta_i <- draws[i, c(cnp[kmidp], betanamp)]
