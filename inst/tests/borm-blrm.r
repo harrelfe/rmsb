@@ -10,7 +10,7 @@
 ## Claude Sonnet 5 2026-11-15          entire file
 
 require(rmsb)
-cstanSet()
+cstanSet(cmdstan)
 
 ## ----------------------------------------------------------------------
 ## 1. No cluster, method='optimizing' (near-MLE for both)

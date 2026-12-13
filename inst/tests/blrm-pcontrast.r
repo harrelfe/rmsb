@@ -1,5 +1,5 @@
 require(rmsb)
-cstanSet()
+cstanSet(cmdstan)
 set.seed(1)
 x <- rnorm(100)
 x2 <- sample(c('a', 'b', 'c'), 100, TRUE)

@@ -1,5 +1,5 @@
 require(rmsb)
-cstanSet()
+cstanSet(cmdstan)
 set.seed(1)
 x <- rnorm(10)
 y <- x + rnorm(10)

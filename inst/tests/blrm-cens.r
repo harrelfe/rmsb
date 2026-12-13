@@ -1,5 +1,5 @@
 require(rmsb)
-cstanSet()
+cstanSet(cmdstan)
 set.seed(11)
 n <- 1000
 x <- rnorm(n)

@@ -6,7 +6,7 @@
 ## Claude Sonnet 5 2026-11-21          entire file
 
 require(rmsb)
-cstanSet()
+cstanSet(cmdstan)
 
 ## ----------------------------------------------------------------------
 ## 1. m=1: yde/ytrans with a single yde predictor and a single-column

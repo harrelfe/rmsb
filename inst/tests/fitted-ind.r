@@ -1,6 +1,6 @@
 ## See https://github.com/harrelfe/rmsb/issues/4
 require(rmsb)
-cstanSet()
+cstanSet(cmdstan)
 set.seed(836)
 data<- data.frame(HE6=sample(1:10, 200, replace = TRUE,
                              prob=c(rep(0.1,6),0.01,0.002,0.19,0.198) ),

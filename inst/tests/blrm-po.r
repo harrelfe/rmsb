@@ -3,7 +3,7 @@ if(FALSE) {
   set.seed(1)
   x <- rnorm(800)
   y <- rnorm(800) + x
-  stanSet()
+  cstanSet(cmdstan)
   f <- orm(y ~ x)
   concs <- c(0.0001, 0.001, .005, .01, .02, 0.03, 0.04, .05, .07, .1)
   for(conc in concs) {
@@ -21,7 +21,7 @@ doit <- FALSE
 if(doit) {
 
 require(rms)
-stanSet()
+cstanSet(cmdstan)
 set.seed(1)
 n  <- 100
 x  <- rnorm(n)
@@ -103,7 +103,7 @@ for(i in 1 : nrow(z)) {
   z$mad[i] <- mean(d)
 }
 
-saveRDS(z, 'blrm-po.rds') 
+saveRDS(z, 'blrm-po.rds')
 
 ggplot(z, aes(x=g, y=conc, size=log(mad))) + geom_point()
 

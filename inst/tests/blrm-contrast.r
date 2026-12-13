@@ -1,5 +1,5 @@
 require(rmsb)
-cstanSet()
+cstanSet(cmdstan)
 n <- 1000
 set.seed(8)
 y <- sample(1:5, n, prob=c(.1, .2, .35, .35, .05), replace=TRUE)
