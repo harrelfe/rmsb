@@ -14,7 +14,7 @@
 ##'
 ##' When using the `cmdstan` backend, `cmdstanr` will need to compile the Stan code once per computer, only recompiling when the Stan source code changes. By default the compiled code is stored in directory `.rmsb` under your home directory. Specify `options(rmsbdir=)` to specify a different location.
 ##'
-##' The `stanli` backend uses the `stanli` package (installed from <https://seantalts.r-universe.dev>, followed once by `stanli::stanli_install()`), a Stan interpreter that needs no C++ toolchain and compiles the model in a fraction of a second. It runs the same Stan code and Stan's own NUTS sampler. `stanli` cannot run Stan's optimizer without the change-of-variables Jacobian, so posterior modes (`method='both'` or `'optimizing'`) are always computed with the package's precompiled `rstan` model, giving exactly the modes `backend='rstan'` gives. Because `stanli`'s own default random number seed is fixed, `borm()` draws a seed from R's random number stream when `sampling.args` does not contain `seed`, so `set.seed()` makes `stanli` fits reproducible.
+##' The `stanli` backend uses the `stanli` package (installed from <https://seantalts.r-universe.dev>, followed once by `stanli::stanli_install()`), a Stan interpreter that needs no C++ toolchain and compiles the model in a fraction of a second. It runs the same Stan code and Stan's own NUTS sampler, and requires `stanli` version 0.36.0 or later. Posterior modes (`method='both'` or `'optimizing'`) come from `stanli`'s own optimizer, which, like `rstan` and `cmdstan`, omits the change-of-variables Jacobian; the likelihood is flat enough near the optimum that different optimizers' default convergence tolerances can give modes differing by about 0.001 at the same deviance. When `sampling.args` does not contain `seed`, `stanli` draws its seed from R's random number stream, so `set.seed()` makes `stanli` fits reproducible. Only the parameters `borm()` uses are stored from `stanli` sampling.
 ##'
 ##' If you want to run MCMC sampling even when no inputs or Stan code have changed, i.e., to use a different random number seed for the sampling process when you did not specify `sampling.args(seed=...)`, remove the `file` before running `borm`.
 ##'
@@ -52,7 +52,7 @@
 ##' @param sampling.args a list containing parameters to pass to [rstan::sampling()], to the `cmdstanr` `sample` function, or to `stanli::sample_model()`, other than `iter, warmup, chains, refresh, init`, which are already arguments to `borm`. For `backend='stanli'` the `rstan`/`cmdstanr` names `adapt_delta`, `max_treedepth` (also inside `control=list()`), `stepsize`, and `cores` are translated to `stanli`'s `delta`, `max_depth`, `step_size`, and `parallel_chains`; other elements are passed unchanged. A good use of this is `sampling.args=list(seed=3)` to get reproducible sampling. If Stan reports many divergent transitions -- which can happen for near-separated data, e.g. two groups whose Y distributions barely overlap -- try `sampling.args=list(control=list(adapt_delta=0.995, max_treedepth=15))` (for `rstan`; `cmdstanr`'s `sample()` takes `adapt_delta`/`max_treedepth` directly rather than nested in `control`) before concluding the model itself is wrong: in one such case this cut divergent transitions by about 85% with no change to the model or data. This is not `borm()`'s own default because it roughly doubles sampling time on an otherwise well-behaved fit for no benefit (confirmed directly: 2.4x slower, identical zero divergences, on ordinary non-separated data) -- raise it only when you actually see divergence warnings.
 ##' @param showopt set to `TRUE` to show Stan optimizer output
 ##' @param cores_loo number of cores for [loo::loo()]'s own internal Pareto-smoothing computation (passed as its `cores` argument, for both backends). Defaults to `1`, not to the number of cores `options('mc.cores')` may be set to for other purposes (e.g. parallelizing chains), because `loo()` tries to fork the R session whenever `cores > 1`, and forking is unavailable in some environments -- e.g. the Positron IDE -- causing `loo()` to fail with an uninformative "loo failed" warning until that error is actually surfaced. Increase this only when you know forking is safe in your environment.
-##' @param ... passed to [rstan::optimizing()] (also for `backend='stanli'`) or the `cmdstanr` optimizing function. `sampling.args` is usually used instead.
+##' @param ... passed to [rstan::optimizing()] or the `cmdstanr` optimizing function. For `backend='stanli'` only `iter` and `seed` are passed to `stanli::optimize_model()`; other arguments are ignored with a warning. `sampling.args` is usually used instead.
 ##' @return an `rms` fit object of class `borm`, `rmsb`, `rms`, closely paralleling [blrm()]'s own return value (see its documentation); also contains `rstan`, `cmdstanr`, or `stanli` sampling results under the name `rstan`.
 ##' @examples
 ##' \dontrun{
@@ -142,6 +142,10 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
   if (backend == "stanli" && !(requireNamespace("stanli", quietly = TRUE) &&
                                requireNamespace("posterior", quietly = TRUE)))
     stop("backend='stanli' requires the stanli (https://seantalts.r-universe.dev) and posterior packages")
+  # Claude Opus 5.5 High 2026-12-17          3 lines
+  # 0.36.0: optimize_model() without the Jacobian, seed = NULL from R's RNG
+  if (backend == "stanli" && utils::packageVersion("stanli") < "0.36.0")
+    stop("backend='stanli' requires stanli version 0.36.0 or later")
 
   if (backend == "cmdstan") {
     rmsbdir <- getOption("rmsbdir")
@@ -554,12 +558,9 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
       mod <- stanmodels[[fitter]]
       stancode <- rstan::get_stancode(mod)
     },
-    # Claude Opus 5.5 High 2026-12-12          3 lines
-    # stanli samples from the same .stan file as cmdstan; its posterior
-    # modes come from the precompiled rstan model (stanli's optimizer
-    # always includes the Jacobian, so it cannot give the same modes).
+    # Claude Opus 5.5 High 2026-12-17          1 line
+    # stanli samples and optimizes from the same .stan file as cmdstan
     cmdstan = , stanli = {
-      if (backend == "stanli") mod <- stanmodels[[fitter]]
       sfile <- file.path(
         system.file(package = "rmsb"), "stan",
         paste0(fitter, ".stan")
@@ -674,10 +675,18 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
 
   if (method != "sampling") {
     d$conc <- 1.0 # see borm()'s own documentation: closer to MLE for optimizing
-    # Claude Opus 5.5 High 2026-12-12          1 line
-    # stanli: modes come from the precompiled rstan model (mod), see above
-    obackend <- if (backend == "stanli") "rstan" else backend
-    if (showopt) {
+    # Claude Opus 5.5 High 2026-12-17          10 lines
+    # stanli (>= 0.36.0) optimizes without the Jacobian by default, as
+    # rstan::optimizing() and cmdstanr do.  Its data are fixed when the
+    # model is built, so this model carries d$conc = 1.
+    obackend <- backend
+    if (backend == "stanli") {
+      omodel <- stanli::stanli_model(file = sfile, data = d)
+      oargs  <- c(list(omodel), stanliOptArgs(omodel, inito, list(...)))
+      ofun   <- function() tryCatch(do.call(stanli::optimize_model, oargs),
+        error = function(e) { warning(conditionMessage(e)); NULL })
+      if (showopt) g <- ofun() else capture.output(g <- ofun())
+    } else if (showopt) {
       g <- switch(obackend,
         rstan   = rstan::optimizing(mod, data = d, init = inito, ...),
         cmdstan = mod$optimize(data = d, init = if (!all(inito == "random")) inito, ...)
@@ -695,7 +704,8 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
     d$conc <- conc # restore
     rc <- switch(obackend,
       rstan = g$return_code,
-      cmdstan = g$return_codes()
+      cmdstan = g$return_codes(),
+      stanli = if (length(g)) 0L else 1L
     )
     if (rc != 0) {
       warning(paste(
@@ -709,7 +719,8 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
     } else {
       parm <- switch(obackend,
         rstan = g$par,
-        cmdstan = g$mle()
+        cmdstan = g$mle(),
+        stanli = g$values
       )
       nam <- names(parm)
       al <- nam[grep("alpha\\[", nam)]
@@ -732,9 +743,11 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
         coefficients = c(alphas, betas, taus),
         deviance = -2 * switch(obackend,
           rstan = g$value,
-          cmdstan = g$lp()
+          cmdstan = g$lp(),
+          stanli = g$lp
         ),
-        return_code = g$return_code, hessian = g$hessian
+        return_code = if (obackend == "stanli") rc else g$return_code,
+        hessian = g$hessian
       )
     }
     if (method == "optimizing") {
@@ -791,7 +804,9 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
       stanli = c(
         list(smodel, warmup = warmup, samples = iter - warmup,
              chains = chains,
-             refresh = if (refresh > 0) refresh else if (refresh < 0) 0 else iter),
+             refresh = if (refresh > 0) refresh else if (refresh < 0) 0 else iter,
+             # Claude Opus 5.5 High 2026-12-17          1 line
+             pars = c(incpars, if (loo) "log_lik")),  # keep only what borm uses
         stanliSampleArgs(smodel, inits, sampling.args, chains)
       )
     )

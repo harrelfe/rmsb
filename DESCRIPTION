@@ -1,7 +1,7 @@
 Package: rmsb
 Title: Bayesian Regression Modeling Strategies
 Version: 2.0-1
-Date: 2026-12-12
+Date: 2026-12-17
 Authors@R:
     c(person(given = "Frank",
            family = "Harrell",
@@ -47,7 +47,7 @@ LinkingTo:
     StanHeaders (>= 2.18.0)
 Suggests:
     cmdstanr,
-    stanli,
+    stanli (>= 0.36.0),
     posterior,
     rstantools,
     bayesplot,

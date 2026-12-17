@@ -203,9 +203,9 @@ stanGet <- function(object) object$rstan
 # Internal helpers for backend='stanli' (top level so any fitter can use them).
 
 ## Translate a fitter's sampling.args and inits into stanli::sample_model()
-## arguments.  rstan/cmdstanr names are mapped to stanli's; a seed is drawn
-## from R's random stream when none is given, because stanli's own default
-## (seed = 1) would give identical draws on every run.  inits follow
+## arguments.  rstan/cmdstanr names are mapped to stanli's.  With no seed,
+## stanli (>= 0.36.0) draws one from R's random stream, so set.seed()
+## makes fits reproducible (Claude Opus 5.5 High 2026-12-17).  inits follow
 ## cmdstanr's conventions: 'random' (stanli's default radius 2), a number
 ## (the radius; 0 starts every parameter at 0 on the unconstrained scale), a
 ## named list (used for every chain), a list of per-chain lists, or a
@@ -218,7 +218,6 @@ stanliSampleArgs <- function(model, inits, sampling.args, chains) {
            stepsize = "step_size", cores = "parallel_chains")
   i <- names(a) %in% names(map)
   names(a)[i] <- map[names(a)[i]]
-  if (!length(a$seed)) a$seed <- sample.int(.Machine$integer.max, 1L)
   if (is.character(inits)) {
     if (all(inits == "0")) a$init_radius <- 0
     else if (!all(inits == "random")) stop("inits must be 'random', '0', a number, a list, or a function")
@@ -234,6 +233,21 @@ stanliSampleArgs <- function(model, inits, sampling.args, chains) {
       stanli::unconstrain(model, v, partial = TRUE, ignore_unknown = TRUE)))
   }
   a
+}
+
+# Claude Opus 5.5 High 2026-12-17          13 lines
+## Arguments for stanli::optimize_model() (jacobian = FALSE, its default):
+## the start comes from inito exactly as stanliSampleArgs() handles inits,
+## for one chain.  Of the arguments a fitter passes to rstan::optimizing()
+## through ..., only iter and seed have stanli counterparts; others are
+## ignored with a warning.
+stanliOptArgs <- function(model, inito, dots) {
+  a <- stanliSampleArgs(model, inito, list(), 1L)
+  if (length(a[["init"]])) a[["init"]] <- a[["init"]][1, ]  # [[ ]]: $ partially matches init_radius
+  ok <- names(dots) %in% c("iter", "seed")
+  if (any(!ok)) warning("ignored for backend='stanli' optimization: ",
+                        paste(names(dots)[!ok], collapse = ", "))
+  c(a, dots[ok])
 }
 
 ## Diagnostics for a stanli NUTS fit, stored with the same structure as the

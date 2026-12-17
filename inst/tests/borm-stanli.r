@@ -26,8 +26,8 @@ d <- data.frame(a, b, x1, x2, y)
 dd <- datadist(d); options(datadist = "dd")
 
 ## ----------------------------------------------------------------------
-## 1. Censored Y with a Y-dependent effect, method='both': modes identical
-##    to rstan's, posterior means within Monte Carlo error, same loo
+## 1. Censored Y with a Y-dependent effect, method='both': modes agree
+##    with rstan's, posterior means within Monte Carlo error, same loo
 ## ----------------------------------------------------------------------
 cat("\n=== 1. stanli vs rstan", if (havecmd) "and cmdstan", ": censored, yde ===\n")
 fit <- function(backend)
@@ -37,8 +37,16 @@ fs <- fit("stanli")
 fr <- fit("rstan")
 print(fs)
 chk(fs$backend == "stanli" && inherits(fs$rstan, "stanli_fit"), "fit records backend and keeps the stanli fit")
-chk(max(abs(fs$param["mode", ] - fr$param["mode", ])) < 1e-8,
-    "posterior modes identical to rstan (both from rstan::optimizing)")
+# Claude Opus 5.5 High 2026-12-17          7 lines
+# stanli (>= 0.36.0) computes its own modes (optimize_model, jacobian = FALSE);
+# the likelihood is flat enough that two optimizers' default tolerances give
+# coefficients differing by about 1e-3 at the same deviance
+cat("max |mode difference|, stanli vs rstan:", signif(max(abs(fs$param["mode", ] - fr$param["mode", ])), 3), "\n")
+chk(max(abs(fs$param["mode", ] - fr$param["mode", ])) < 5e-3,
+    "posterior modes agree with rstan (< 5e-3)")
+v <- posterior::variables(stanli::as_draws_array(fs$rstan))
+chk(all(sub("\\[.*", "", v) %in% c("alpha", "beta", "tau", "log_lik", "lp__")),
+    "stanli keeps only the parameters borm uses (pars=)")
 z <- function(f1, f2) {
   m1 <- colMeans(f1$draws); m2 <- colMeans(f2$draws)
   s  <- apply(rbind(f1$draws, f2$draws), 2, sd)
@@ -91,8 +99,14 @@ chk(inherits(try(f0(inits = rep(list(il), 3)), silent = TRUE), "try-error"), "wr
 cat("\n=== 3. optimizing, file caching, ppairs, stanDxplot, cluster ===\n")
 os <- borm(y ~ x1 + x2, data = d, backend = "stanli", method = "optimizing", inito = 0)
 or <- borm(y ~ x1 + x2, data = d, backend = "rstan",  method = "optimizing", inito = 0)
-chk(max(abs(os$coefficients - or$coefficients)) < 1e-8 && os$deviance == or$deviance,
-    "method='optimizing' identical to rstan")
+# Claude Opus 5.5 High 2026-12-17          6 lines
+chk(abs(os$deviance - or$deviance) < 1e-6 * or$deviance,
+    "method='optimizing': same deviance as rstan (relative 1e-6)")
+chk(max(abs(os$coefficients - or$coefficients)) < 1e-2,
+    "method='optimizing': coefficients agree with rstan (< 1e-2)")
+om <- orm(y ~ x1 + x2, data = d)
+chk(max(abs(os$coefficients[c("x1", "x2")] - coef(om)[c("x1", "x2")])) < 1e-3,
+    "method='optimizing': slopes agree with rms::orm (< 1e-3)")
 tf <- tempfile(fileext = ".rds")
 h1 <- borm(y ~ x1 + x2, data = d, backend = "rstan", iter = 400, loo = FALSE,
            method = "sampling", file = tf, sampling.args = list(seed = 1))
