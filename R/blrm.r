@@ -842,8 +842,12 @@ blrm <- function(formula, ppo = NULL, cppo = NULL,
       )
     )
     if (itfailed(Loo)) {
-      warning("loo failed: ", Loo$message,
-              "; try running loo(stanGet(fit object)) for more information")
+      # Claude Opus 5.5 2026-12-18          4 lines
+      # loo() has no method for cmdstanr's CmdStanMCMC objects
+      warning("loo failed: ", Loo$message, "; try running ",
+              if (backend == "cmdstan") "stanGet(fit object)$loo(cores=1)"
+              else "loo(stanGet(fit object), cores=1)",
+              " for more information")
       Loo <- NULL
     }
   }

@@ -36,7 +36,7 @@ stanDxplot(
 \code{ggplot2} object if \code{rstan} object was in \code{x}
 }
 \description{
-For an \code{rms} Bayesian fit object, uses by default the stored posterior draws to check convergence properties of posterior sampling.  If instead \code{rstan=TRUE}, calls the \code{rstan} \code{traceplot} function on the \code{rstan} object inside the \code{rmsb} object, to check properties of posterior sampling.  If \code{rstan=TRUE} and the \code{rstan} object has been removed and \code{previous=TRUE}, attempts to find an already existing plot created by a previous run of the \code{knitr} chunk, assuming it was the \code{plotno} numbered plot of the chunk.
+For an \code{rms} Bayesian fit object, uses by default the stored posterior draws to check convergence properties of posterior sampling.  If instead \code{rstan=TRUE}, calls the \code{rstan} \code{traceplot} function on the \code{rstan} object inside the \code{rmsb} object, to check properties of posterior sampling.  For \code{backend='cmdstan'} fits, \code{rstan=TRUE} instead plots the draws kept in the \code{cmdstanr} object, one line per chain, as \code{rstan::traceplot} does (that function does not accept \code{cmdstanr} objects); \code{which} then uses \code{cmdstan} parameter names such as \code{beta[1]}.  If \code{rstan=TRUE} and the \code{rstan} object has been removed and \code{previous=TRUE}, attempts to find an already existing plot created by a previous run of the \code{knitr} chunk, assuming it was the \code{plotno} numbered plot of the chunk.
 }
 \author{
 Frank Harrell

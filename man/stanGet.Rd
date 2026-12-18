@@ -10,10 +10,10 @@ stanGet(object)
 \item{object}{an objected created by an \code{rms} package Bayesian fitting function}
 }
 \value{
-the object created by \code{\link[rstan:sampling]{rstan::sampling()}}
+the object created by \code{\link[rstan:sampling]{rstan::sampling()}}, \code{cmdstanr}, or \code{stanli}
 }
 \description{
-Extracts the object created by \code{\link[rstan:sampling]{rstan::sampling()}} so that standard Stan diagnostics can be run from it
+Extracts the object created by \code{\link[rstan:sampling]{rstan::sampling()}} so that standard Stan diagnostics can be run from it.  For \code{backend='cmdstan'} this is a \code{cmdstanr} \code{CmdStanMCMC} object and for \code{backend='stanli'} a \code{stanli_fit} object.  To compute leave-one-out cross-validation use \code{loo(stanGet(fit), cores=1)} for \code{rstan} and \code{stanli} fits and \code{stanGet(fit)$loo(cores=1)} for \code{cmdstan} fits (the \code{loo} generic has no method for \code{CmdStanMCMC} objects).  \code{cores=1} avoids \code{loo()}'s forking of the R session, which can fail in some environments (see the \code{cores_loo} argument to \code{\link[=blrm]{blrm()}}).
 }
 \examples{
 \dontrun{

@@ -187,9 +187,9 @@ g <- switch(object$backend,
 
 ##' Get Stan Output
 ##'
-##' Extracts the object created by [rstan::sampling()] so that standard Stan diagnostics can be run from it
+##' Extracts the object created by [rstan::sampling()] so that standard Stan diagnostics can be run from it.  For `backend='cmdstan'` this is a `cmdstanr` `CmdStanMCMC` object and for `backend='stanli'` a `stanli_fit` object.  To compute leave-one-out cross-validation use `loo(stanGet(fit), cores=1)` for `rstan` and `stanli` fits and `stanGet(fit)$loo(cores=1)` for `cmdstan` fits (the `loo` generic has no method for `CmdStanMCMC` objects).  `cores=1` avoids `loo()`'s forking of the R session, which can fail in some environments (see the `cores_loo` argument to [blrm()]).
 ##' @param object an objected created by an `rms` package Bayesian fitting function
-##' @return the object created by [rstan::sampling()]
+##' @return the object created by [rstan::sampling()], `cmdstanr`, or `stanli`
 ##' @examples
 ##' \dontrun{
 ##'   f <- blrm(...)
@@ -460,7 +460,7 @@ plot.rmsb <- function(x, which=NULL, nrow=NULL, ncol=NULL, prob=0.95,
 
 ##' Diagnostic Trace Plots
 ##'
-##' For an `rms` Bayesian fit object, uses by default the stored posterior draws to check convergence properties of posterior sampling.  If instead `rstan=TRUE`, calls the `rstan` `traceplot` function on the `rstan` object inside the `rmsb` object, to check properties of posterior sampling.  If `rstan=TRUE` and the `rstan` object has been removed and `previous=TRUE`, attempts to find an already existing plot created by a previous run of the `knitr` chunk, assuming it was the `plotno` numbered plot of the chunk.
+##' For an `rms` Bayesian fit object, uses by default the stored posterior draws to check convergence properties of posterior sampling.  If instead `rstan=TRUE`, calls the `rstan` `traceplot` function on the `rstan` object inside the `rmsb` object, to check properties of posterior sampling.  For `backend='cmdstan'` fits, `rstan=TRUE` instead plots the draws kept in the `cmdstanr` object, one line per chain, as `rstan::traceplot` does (that function does not accept `cmdstanr` objects); `which` then uses `cmdstan` parameter names such as `beta[1]`.  If `rstan=TRUE` and the `rstan` object has been removed and `previous=TRUE`, attempts to find an already existing plot created by a previous run of the `knitr` chunk, assuming it was the `plotno` numbered plot of the chunk.
 ##' @param x an `rms` Bayesian fit object
 ##' @param which names of parameters to plot, defaulting to all non-intercepts.  When `rstan=FALSE` these are the friendly `rms` names, otherwise they are the `rstan` parameter names.  If the model fit was run through `stackMI` for multiple imputation, the number of traces is multiplied by the number of imputations.  Set to `'ALL'` to plot all parameters.
 ##' @param rstan set to `TRUE` to use [rstan::traceplot()] on a (presumed) stored `rstan` object in `x`, otherwise only real iterations are plotted and parameter values are shown as points instead of lines, with chains separated
@@ -507,6 +507,26 @@ stanDxplot <- function(x, which=NULL, rstan=FALSE, previous=TRUE,
   s <- x$rstan
   # Claude Opus 5.5 High 2026-12-12          1 line
   if(inherits(s, 'stanli_fit')) s <- stanli::as_stanfit(s)   # rstan-compatible, no compile
+  # Claude Opus 5.5 2026-12-18          entire block
+  # backend='cmdstan': stanGet() is a cmdstanr CmdStanMCMC object, which
+  # rstan::traceplot() does not accept, and rstan::read_stan_csv() cannot
+  # parse current CmdStan CSV files (which are also temporary).  The draws
+  # kept in the object (still available after saveRDS/readRDS) are
+  # plotted instead, one line per chain as for rstan::traceplot().
+  if(inherits(s, 'CmdStanFit')) {
+    a  <- unclass(s$draws(variables=which, format='draws_array'))  # iter x chain x var
+    dn <- dimnames(a)
+    ni <- dim(a)[1]; nch <- dim(a)[2]; nv <- dim(a)[3]
+    d  <- data.frame(iter  = rep(seq_len(ni), times=nch * nv),
+                     chain = factor(rep(rep(seq_len(nch), each=ni), times=nv)),
+                     param = factor(rep(dn[[3]], each=ni * nch), levels=dn[[3]]),
+                     value = as.vector(a))
+    return(ggplot(d, aes(x=.data$iter, y=.data$value, color=.data$chain)) +
+             geom_line(linewidth=0.3) +
+             facet_wrap(~ .data$param, scales='free_y') +
+             labs(x='Post Burn-in Iteration', y='Parameter Value', color='Chain') +
+             theme(strip.text = element_text(size = stripsize)))
+  }
   if(length(s)) return(rstan::traceplot(s, pars=which, ...))
 
   if(! previous)
