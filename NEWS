@@ -1,4 +1,5 @@
-Changes for 2.0-1 (2026-12-18)
+Changes for 2.0-1 (2026-12-20)
+  * predict.borm, predict.blrm (type='mean'), Mean.borm, Mean.blrm: new argument tmax giving restricted means such as restricted mean survival time (values of Y above tmax are set to tmax), with HPD intervals; for borm also when yde is used.  rms::Predict(fun='mean', tmax=) now works for borm and blrm fits (requires the corresponding rms version)
   * stanDxplot(rstan=TRUE): now works for backend='cmdstan' fits, plotting the draws kept in the cmdstanr object (one line per chain, also after saveRDS/readRDS); rstan::traceplot does not accept cmdstanr objects
   * stanGet: documented loo(stanGet(fit), cores=1) for rstan and stanli fits and stanGet(fit)$loo(cores=1) for cmdstan fits; blrm/borm's "loo failed" warning now suggests the call for the backend used
   * New function latex.borm (latex() method for borm fits): typesets the model in math notation with rms::latex.orm after replacing the posterior draws with point estimates (posterior mean, median or mode via posterior.summary=, as in summary() for rmsb fits) of the intercepts, betas and, for yde fits, tau; ytransmat is rebuilt from the stored ytrans, ytrans='all' is recognized, and random-intercept SDs are summarized from the draws. Test in inst/tests/latex.borm.r.

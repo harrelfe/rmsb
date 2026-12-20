@@ -18,7 +18,8 @@
   se.fit = FALSE,
   codes = FALSE,
   posterior.summary = c("mean", "median", "all"),
-  cint = 0.95
+  cint = 0.95,
+  tmax = NULL
 )
 }
 \arguments{
@@ -39,6 +40,8 @@
 \item{posterior.summary}{set to \code{'median'} or \code{'mode'} to use posterior median/mode instead of mean. For some \code{type}s set to \code{'all'} to compute the needed quantity for all posterior draws, and return one more dimension in the array.}
 
 \item{cint}{probability for highest posterior density interval.  Set to \code{FALSE} to suppress calculation of the interval.}
+
+\item{tmax}{for \code{type='mean'}, values of Y above \code{tmax} are set to \code{tmax} in computing the mean, giving for example restricted mean survival time for censored Y.  Must not exceed the largest Y value.}
 }
 \value{
 a data frame,  matrix, or vector with posterior summaries for the requested quantity, plus an attribute \code{'draws'} that has all the posterior draws for that quantity.  For \code{type='fitted'} and \code{type='fitted.ind'} this attribute is a 3-dimensional array representing draws x observations generating predictions x levels of Y.

@@ -1283,6 +1283,7 @@ print.blrm <- function(x, dec = 4, coefs = TRUE, intercepts = x$non.slopes < 10,
 ##' @param funint set to `FALSE` if `fun` is not a function such as the result of [Mean.blrm()], [Quantile.blrm()], or [ExProb.blrm()] that	contains an `intercepts` argument
 ##' @param posterior.summary set to `'median'` or `'mode'` to use posterior median/mode instead of mean. For some `type`s set to `'all'` to compute the needed quantity for all posterior draws, and return one more dimension in the array.
 ##' @param cint probability for highest posterior density interval.  Set to `FALSE` to suppress calculation of the interval.
+##' @param tmax for `type='mean'`, values of Y above `tmax` are set to `tmax` in computing the mean, giving for example restricted mean survival time for censored Y.  Must not exceed the largest Y value.
 ##' @return a data frame,  matrix, or vector with posterior summaries for the requested quantity, plus an attribute `'draws'` that has all the posterior draws for that quantity.  For `type='fitted'` and `type='fitted.ind'` this attribute is a 3-dimensional array representing draws x observations generating predictions x levels of Y.
 ##' @examples
 ##' \dontrun{
@@ -1303,9 +1304,12 @@ predict.blrm <-
              "model.frame"
            ),
            se.fit = FALSE, codes = FALSE,
-           posterior.summary = c("mean", "median", "all"), cint = 0.95) {
+           posterior.summary = c("mean", "median", "all"), cint = 0.95,
+           tmax = NULL) {
     type <- match.arg(type)
     posterior.summary <- match.arg(posterior.summary)
+    # Claude Opus 5.5 2026-12-20          1 line
+    if (length(tmax) && type != "mean") stop('tmax applies only to type="mean"')
 
     if (se.fit) warning("se.fit does not apply to Bayesian models")
     if (posterior.summary == "all" && !missing(cint) && cint) {
@@ -1529,6 +1533,7 @@ predict.blrm <-
       yl <- if (codes) 1 : length(ylevels) else as.numeric(ylevels)
       if (any(is.na(yl)))
         stop('values of response levels must be numeric when codes=FALSE')
+      yl <- meanTmax(yl, tmax)   # Claude Opus 5.5 2026-12-20
       Rm <- matrix(NA_real_, ndraws, n, dimnames = list(NULL, rnam))
       for (i in 1 : ndraws) Rm[i, ] <- PPeq[i, , ] %*% yl
       if (posterior.summary == "all") return(Rm)
@@ -1619,13 +1624,14 @@ print.predict.blrm <- function(x, digits = 3, ...) {
 ##' @param object a [blrm()] fit
 ##' @param codes if `TRUE`, use the integer codes \eqn{1,2,\ldots,k} for the \eqn{k}-level response in computing the predicted mean response.
 ##' @param posterior.summary defaults to posterior mean; may also specify `"median"`.  Must be consistent with the summary used when creating `lp`.
+##' @param tmax values of Y above `tmax` are set to `tmax` in computing the mean, giving for example restricted mean survival time for censored Y.  May also be given to the created function.
 ##' @param ... ignored
 ##' @return an R function
 ##' @author Frank Harrell
 ##' @method Mean blrm
 ##' @export
 Mean.blrm <- function(object, codes = FALSE,
-                      posterior.summary = c("mean", "median"), ...) {
+                      posterior.summary = c("mean", "median"), tmax = NULL, ...) {
   posterior.summary <- match.arg(posterior.summary)
   ns <- Hmisc::num.intercepts(object)
   if (ns < 2) {
@@ -1641,7 +1647,8 @@ Mean.blrm <- function(object, codes = FALSE,
 
   f <- function(lp = numeric(0), lptau = numeric(0),
                 intercepts = numeric(0), ylevels = numeric(0), codes = FALSE,
-                interceptRef = integer(0), cppo = NULL, cumprob = cumprob) {
+                interceptRef = integer(0), cppo = NULL, cumprob = cumprob,
+                tmax = NULL) {
     ns <- length(intercepts)
     ## assume lp is computed at the reference intercept
     ## subtract the reference intercept so can use all intercepts
@@ -1664,6 +1671,7 @@ Mean.blrm <- function(object, codes = FALSE,
       }
     }
 
+    ylevels <- meanTmax(ylevels, tmax)   # Claude Opus 5.5 2026-12-20
     P <- matrix(cumprob(xb), ncol = ns)
     P <- cbind(1, P) - cbind(P, 0)
     m <- drop(P %*% ylevels)
@@ -1677,9 +1685,31 @@ Mean.blrm <- function(object, codes = FALSE,
     lp = numeric(0), lptau = numeric(0), intercepts = intercepts,
     ylevels = object$ylevels, codes = codes,
     interceptRef = ir, cppo = object$cppo,
-    cumprob = cumprob
+    cumprob = cumprob, tmax = tmax
   )
   f
+}
+
+##' Response Values for a Restricted Mean
+##'
+##' Internal helper for the `type='mean'` code of [predict.blrm()],
+##' [predict.borm()], and the functions created by [Mean.blrm()] and
+##' [Mean.borm()]: sets response values above `tmax` to `tmax`, giving a
+##' restricted mean such as restricted mean survival time.  Parallels
+##' `rms`'s own internal `ordMeanValues()`.
+##' @param values numeric response values (or codes), in increasing order
+##' @param tmax restriction value or `NULL` (no restriction)
+##' @return `values`, possibly truncated
+##' @author Frank Harrell
+##' @noRd
+meanTmax <- function(values, tmax) {
+  if (!length(tmax)) return(values)
+  if (length(tmax) != 1 || !is.numeric(tmax))
+    stop("tmax must be a single number")
+  if (tmax > max(values))
+    stop("tmax=", tmax, " > maximum observed Y=", format(max(values)))
+  values[values > tmax] <- tmax
+  values
 }
 
 ##' Function Generator for Quantiles of Y for [blrm()]

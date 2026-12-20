@@ -1404,7 +1404,8 @@ bormYdeZ <- function(object, newdata) {
 bormPredictYde <- function(object, ..., Zmatrix = TRUE, zcppo = TRUE,
                             kint, ycut, fun, funint, type,
                             se.fit, codes, posterior.summary, cint,
-                            q = NULL, method = c('interpolated', 'discrete')) {
+                            q = NULL, method = c('interpolated', 'discrete'),
+                            tmax = NULL) {
   # Claude Sonnet 5 2026-11-26
   # method's own match.arg() lives here (not in predict.borm()'s formals)
   # since only type='quantile' uses it; an un-matched default would error
@@ -1536,6 +1537,9 @@ bormPredictYde <- function(object, ..., Zmatrix = TRUE, zcppo = TRUE,
       values <- if (codes) 1 : length(ylevs) else as.numeric(ylevs)
       if (any(is.na(values)))
         stop('values of response levels must be numeric for type="mean" and codes=FALSE')
+      # Claude Opus 5.5 2026-12-20          2 lines
+      # Restricted mean: values above tmax set to tmax, as for non-yde fits
+      values  <- meanTmax(values, tmax)
       dvalues <- diff(values)
       R <- matrix(NA_real_, n, ndraws)
       for (d in 1 : ndraws) {
@@ -2112,6 +2116,7 @@ print.borm <- function(x, dec = 4, coefs = TRUE, intercepts = x$non.slopes < 10,
 ##' @param cint see [predict.blrm()]
 ##' @param q for `type='quantile'` on a `yde`-fitted model, the quantile(s) desired (e.g. `.5` for the median); may be a vector. Ignored for other types.
 ##' @param method for `type='quantile'` on a `yde`-fitted model, `'interpolated'` (the default) or `'discrete'`; see [rms::Quantile.orm()]'s own identically-named argument. Ignored for other types.
+##' @param tmax see [predict.blrm()]; for `type='mean'`, gives a restricted mean (e.g. restricted mean survival time), also for a `yde`-fitted model
 ##' @return see [predict.blrm()]
 ##' @seealso [predict.blrm()]
 ##' @author Frank Harrell
@@ -2133,8 +2138,11 @@ predict.borm <- function(object, ...,
                          # lives there rather than here since this formal's
                          # default would otherwise force a match.arg() call
                          # -- and hence a value -- for every OTHER type too).
-                         q = NULL, method = c('interpolated', 'discrete')) {
+                         q = NULL, method = c('interpolated', 'discrete'),
+                         tmax = NULL) {
   type <- match.arg(type)
+  # Claude Opus 5.5 2026-12-20          1 line
+  if (length(tmax) && type != "mean") stop('tmax applies only to type="mean"')
   qyde <- object$qyde
   if (!length(qyde)) qyde <- 0L
   if (qyde == 0) {
@@ -2144,14 +2152,15 @@ predict.borm <- function(object, ...,
     return(predict.blrm(bormBlrmDelegate(object), ...,
       kint = kint, ycut = ycut, fun = fun, funint = funint,
       type = type, se.fit = se.fit, codes = codes,
-      posterior.summary = match.arg(posterior.summary), cint = cint
+      posterior.summary = match.arg(posterior.summary), cint = cint,
+      tmax = tmax
     ))
   }
   bormPredictYde(object, ...,
     kint = kint, ycut = ycut, fun = fun, funint = funint,
     type = type, se.fit = se.fit, codes = codes,
     posterior.summary = match.arg(posterior.summary), cint = cint,
-    q = q, method = method
+    q = q, method = method, tmax = tmax
   )
 }
 
@@ -2173,7 +2182,7 @@ predict.borm <- function(object, ...,
 ##' @noRd
 bormYdeMean <- function(object, codes = FALSE) {
   function(newdata = NULL, posterior.summary = c('mean', 'median', 'all'),
-           cint = 0, ...) {
+           cint = 0, tmax = NULL, ...) {
     if (! length(newdata))
       stop("Mean() for a borm() fit using yde/ytrans must be called with ",
            "newdata (the original covariate data frame) -- a bare linear ",
@@ -2182,7 +2191,7 @@ bormYdeMean <- function(object, codes = FALSE) {
            "predict(object, newdata, type='mean') directly.")
     posterior.summary <- match.arg(posterior.summary)
     predict(object, newdata, type = 'mean', codes = codes,
-            posterior.summary = posterior.summary, cint = cint)
+            posterior.summary = posterior.summary, cint = cint, tmax = tmax)
   }
 }
 

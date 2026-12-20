@@ -4,7 +4,13 @@
 \alias{Mean.blrm}
 \title{Function Generator for Mean Y for \code{\link[=blrm]{blrm()}}}
 \usage{
-\method{Mean}{blrm}(object, codes = FALSE, posterior.summary = c("mean", "median"), ...)
+\method{Mean}{blrm}(
+  object,
+  codes = FALSE,
+  posterior.summary = c("mean", "median"),
+  tmax = NULL,
+  ...
+)
 }
 \arguments{
 \item{object}{a \code{\link[=blrm]{blrm()}} fit}
@@ -12,6 +18,8 @@
 \item{codes}{if \code{TRUE}, use the integer codes \eqn{1,2,\ldots,k} for the \eqn{k}-level response in computing the predicted mean response.}
 
 \item{posterior.summary}{defaults to posterior mean; may also specify \code{"median"}.  Must be consistent with the summary used when creating \code{lp}.}
+
+\item{tmax}{values of Y above \code{tmax} are set to \code{tmax} in computing the mean, giving for example restricted mean survival time for censored Y.  May also be given to the created function.}
 
 \item{...}{ignored}
 }

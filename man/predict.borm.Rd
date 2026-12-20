@@ -18,7 +18,8 @@
   posterior.summary = c("mean", "median", "all"),
   cint = 0.95,
   q = NULL,
-  method = c("interpolated", "discrete")
+  method = c("interpolated", "discrete"),
+  tmax = NULL
 )
 }
 \arguments{
@@ -47,6 +48,8 @@
 \item{q}{for \code{type='quantile'} on a \code{yde}-fitted model, the quantile(s) desired (e.g. \code{.5} for the median); may be a vector. Ignored for other types.}
 
 \item{method}{for \code{type='quantile'} on a \code{yde}-fitted model, \code{'interpolated'} (the default) or \code{'discrete'}; see \code{\link[rms:Quantile.orm]{rms::Quantile.orm()}}'s own identically-named argument. Ignored for other types.}
+
+\item{tmax}{see \code{\link[=predict.blrm]{predict.blrm()}}; for \code{type='mean'}, gives a restricted mean (e.g. restricted mean survival time), also for a \code{yde}-fitted model}
 }
 \value{
 see \code{\link[=predict.blrm]{predict.blrm()}}
