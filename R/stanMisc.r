@@ -774,7 +774,8 @@ compareBmods <- function(..., method='stacking', r_eff_list=NULL) {
 ##' @author Douglas Bates and Frank Harrell
 ##' @export
 HPDint <- function(x, prob = 0.95) {
-  x     <- sort(x)
+  x     <- sort(x)    # also drops NAs
+  if(! length(x)) return(c(Lower = NA_real_, Upper = NA_real_))
   nsamp <- length(x)
   gap   <- max(1, min(nsamp - 1, round(nsamp * prob)))
   init  <- 1:(nsamp - gap)
