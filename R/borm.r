@@ -1471,6 +1471,7 @@ bormPredictYde <- function(object, ..., Zmatrix = TRUE, zcppo = TRUE,
   if (!length(kint)) kint <- iref
   ycutgiven <- length(ycut) > 0
   if (!ycutgiven) ycut <- ylevels[kint + 1]
+  ynumeric <- all.is.numeric(ylevels)
   if (ycutgiven) {
     if (type == "lp" && length(ycut) > 1) stop('ycut may only be a scalar for type="lp"')
     # Claude Sonnet 5 2026-11-21          2 lines
@@ -1479,21 +1480,43 @@ bormPredictYde <- function(object, ..., Zmatrix = TRUE, zcppo = TRUE,
     # directly: without this, the alpha/intercept part of lp stayed at
     # the default reference intercept regardless of ycut, while the
     # tau/ytransmat part correctly used ycut, giving a wrong lp).
-    kint <- if (all.is.numeric(ylevels)) {
-      which(ylevels == ycut[1]) - 1
-    } else {
-      max((1:length(ylevels))[ylevels <= ycut[1]]) - 1
-    }
+    # Claude Sonnet 5 2026-12-21          2 lines
+    # Unified to the floor lookup for numeric ylevels too, matching
+    # the documented "ycut means Y>=ycut" convention (rms::contrast.rms)
+    # instead of requiring an exact match -- confirmed the exact-match
+    # form gave kint <- integer(0) (silently breaking predict(...,
+    # type='lp', ycut=) downstream) whenever ycut was a genuinely
+    # continuous value not equal to one of the k observed Y levels,
+    # which is the whole point of ycut for a continuous-Y yde fit.
+    kint <- max((1:length(ylevels))[ylevels <= ycut[1]]) - 1
   }
 
   if (length(ycut) %nin% c(1, n)) {
     stop("ycut must be of length 1 or the number of requested predictions")
   }
   ycut <- rep(ycut, length = n)
-  rowidx <- if (all.is.numeric(ylevels)) {
-    match(ycut, ylevels)
+  # Claude Sonnet 5 2026-12-21          12 lines
+  # For numeric ylevels, evaluate the Y-dependent transform directly at
+  # the requested ycut values instead of looking up a row of the
+  # already-tabulated ytransmat (built only at the k OBSERVED Y levels)
+  # -- ycut need not be one of those k levels; that's the normal case
+  # for a continuous Y (e.g. ycut=seq(100,2500,100) against 19 distinct
+  # observed calpro values). The old match(ycut, ylevels) returned NA
+  # for every non-observed ycut, which propagated as an all-NA row of
+  # Zexp into X, then into contrast()'s cdraws (draws %*% t(X)), then
+  # crashed in HPDint() (nsamp=0 after the all-NA column, giving
+  # init <- 1:(0-1) = c(1,0,-1), the reported "only 0's may be mixed
+  # with negative subscripts" error) -- confirmed by direct reproduction
+  # of the reported contrast() call and by tracing cdraws' NA columns.
+  # Non-numeric ylevels keep the existing floor+table-lookup, since
+  # ytrans cannot in general be evaluated at an unobserved factor level.
+  if (ynumeric) {
+    ytrAtCut <- ytrans(as.numeric(ycut))
+    oldClass(ytrAtCut) <- NULL
+    if (!is.matrix(ytrAtCut)) ytrAtCut <- matrix(ytrAtCut, ncol = 1)
   } else {
-    sapply(ycut, function(yy) max((1:length(ylevels))[ylevels <= yy]))
+    rowidx   <- sapply(ycut, function(yy) max((1:length(ylevels))[ylevels <= yy]))
+    ytrAtCut <- ytransmat[rowidx, , drop = FALSE]
   }
 
   expandZ <- function(Zrow, ytransrow) as.vector(outer(Zrow, ytransrow))
@@ -1648,7 +1671,7 @@ bormPredictYde <- function(object, ..., Zmatrix = TRUE, zcppo = TRUE,
 
   if (type == "x") {
     Zexp <- matrix(0., n, qyde * myde)
-    for (i in 1:n) Zexp[i, ] <- expandZ(Z[i, ], ytransmat[rowidx[i], ])
+    for (i in 1:n) Zexp[i, ] <- expandZ(Z[i, ], ytrAtCut[i, ])
     colnames(Zexp) <- taunam
     return(cbind(X, Zexp))
   }
@@ -1663,7 +1686,7 @@ bormPredictYde <- function(object, ..., Zmatrix = TRUE, zcppo = TRUE,
   draws <- object$draws
   ndraws <- nrow(draws)
   Zexp <- matrix(0., n, qyde * myde)
-  for (i in 1:n) Zexp[i, ] <- expandZ(Z[i, ], ytransmat[rowidx[i], ])
+  for (i in 1:n) Zexp[i, ] <- expandZ(Z[i, ], ytrAtCut[i, ])
   # predictrms()'s own type='x' output uses model.matrix()'s raw naming
   # (e.g. "x2b"), not atr$colnames's rms-style naming (e.g. "x2=b"), so
   # betas must be matched to X positionally (what colnames remain in
