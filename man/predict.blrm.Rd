@@ -17,7 +17,7 @@
     "ccterms", "adjto", "adjto.data.frame", "model.frame"),
   se.fit = FALSE,
   codes = FALSE,
-  posterior.summary = c("mean", "median", "all"),
+  posterior.summary = c("mean", "median", "pMedian", "all"),
   cint = 0.95,
   tmax = NULL
 )
@@ -37,7 +37,7 @@
 
 \item{funint}{set to \code{FALSE} if \code{fun} is not a function such as the result of \code{\link[=Mean.blrm]{Mean.blrm()}}, \code{\link[=Quantile.blrm]{Quantile.blrm()}}, or \code{\link[=ExProb.blrm]{ExProb.blrm()}} that    contains an \code{intercepts} argument}
 
-\item{posterior.summary}{set to \code{'median'} or \code{'mode'} to use posterior median/mode instead of mean. For some \code{type}s set to \code{'all'} to compute the needed quantity for all posterior draws, and return one more dimension in the array.}
+\item{posterior.summary}{set to \code{'median'} to use the posterior median instead of the mean, or (as of 2026-12-22) \code{'pMedian'} for the Hodges-Lehmann pseudomedian -- the median of all pairwise averages of the posterior draws, computed efficiently by \code{\link[Hmisc:pMedian]{Hmisc::pMedian()}} rather than by forming all pairs -- which is highly robust to outlying draws while being almost as efficient as the mean. Set to \code{'all'} to compute the needed quantity for all posterior draws, and return one more dimension in the array.}
 
 \item{cint}{probability for highest posterior density interval.  Set to \code{FALSE} to suppress calculation of the interval.}
 

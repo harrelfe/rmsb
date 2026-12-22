@@ -14,7 +14,7 @@ deduplicating (matches \code{rms::Survival.orm()}'s own argument)}
 
 \item{hpd_threshold}{maximum allowed \verb{(number of posterior draws) * (number of distinct intercepts actually needed)} before a request
 needing every draw's value (\code{conf.int>0}, or
-\code{posterior.summary='median'}) is refused rather than attempted}
+\code{posterior.summary} of \code{'median'}/\code{'pMedian'}) is refused rather than attempted}
 
 \item{...}{ignored; present only so this method's formals match the
 \code{Survival} generic's own \verb{function(object, ...)} signature}
@@ -64,9 +64,14 @@ asking for every intercept. A point estimate (\code{cint=0}, or
 via a running sum across draws that is never fully materialized
 (\verb{O(n times the number of distinct intercepts touched)} memory,
 independent of the number of posterior draws). A highest posterior
-density interval, or \code{posterior.summary='median'}, cannot be
-streamed this way -- both need every draw's value at every touched
-point stored at once. When that would require more than
+density interval, or \code{posterior.summary='median'}/\code{'pMedian'}, cannot
+be streamed this way -- all three need every draw's value at every
+touched point stored at once. \code{posterior.summary='pMedian'} (as of
+2026-12-22) gives the Hodges-Lehmann pseudomedian -- the median of all
+pairwise averages of the posterior draws, computed efficiently by
+\code{\link[Hmisc:pMedian]{Hmisc::pMedian()}} rather than by forming all pairs -- which is highly
+robust to outlying draws while being almost as efficient as the mean.
+When computing any of these would require more than
 \code{hpd_threshold} total values, this stops with an informative error
 (naming the actual counts) rather than attempting to materialize an
 array that may not fit in memory -- Frank's explicit choice, with

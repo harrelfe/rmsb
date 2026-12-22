@@ -6,15 +6,20 @@
 ##' after replacing the posterior draws with point estimates of all the
 ##' parameters: intercepts, regression coefficients, and, for a fit with
 ##' Y-dependent effects (`yde`/`ytrans`), the `tau` parameters.  The point
-##' estimates are the posterior means, medians or modes as chosen by
-##' `posterior.summary`, the same way `summary()` does for an `rmsb` fit.
+##' estimates are the posterior means, medians, pseudomedians or modes as
+##' chosen by `posterior.summary`, the same way `summary()` does for an
+##' `rmsb` fit.  The pseudomedian (`posterior.summary='pMedian'`) is the
+##' Hodges-Lehmann estimator -- the median of all pairwise averages of the
+##' posterior draws, computed efficiently by [Hmisc::pMedian()] rather
+##' than by forming all pairs -- which is highly robust to outlying draws
+##' while being almost as efficient as the mean.
 ##' For a fit with random intercepts the random-intercept SD (or, with
 ##' `mix_re`, `sigma1` and `sigma2`) is summarized the same way, except
 ##' that the posterior median is used for it when
 ##' `posterior.summary='mode'`.
 ##' @param object a fit from [borm()]
-##' @param posterior.summary `'mean'` (the default), `'median'` or
-##'   `'mode'`.  `'mode'` is available only when the fit was run with
+##' @param posterior.summary `'mean'` (the default), `'median'`,
+##'   `'pMedian'` or `'mode'`.  `'mode'` is available only when the fit was run with
 ##'   the posterior mode computed (see [borm()]).
 ##' @param ... other arguments passed to [rms::latex.orm()], such as
 ##'   `file`, `digits`, `intercepts`, `tau`, `gtex` and `ytrans_table`
@@ -29,7 +34,7 @@
 ##' @author Frank Harrell
 ##' @method latex borm
 ##' @export
-latex.borm <- function(object, posterior.summary=c('mean', 'median', 'mode'),
+latex.borm <- function(object, posterior.summary=c('mean', 'median', 'pMedian', 'mode'),
                        ...) {
   # Claude Opus 5.5 2026-12-13          entire function
   posterior.summary <- match.arg(posterior.summary)
@@ -54,7 +59,11 @@ latex.borm <- function(object, posterior.summary=c('mean', 'median', 'mode'),
   ci <- f$clusterInfo
   if(length(ci) && length(f$omega)) {
     om  <- f$omega
-    sfn <- if(posterior.summary == 'mean') mean else median
+    # Claude Sonnet 5 2026-12-22          1 line
+    # pMedian: Hodges-Lehmann pseudomedian via Hmisc::pMedian; 'mode'
+    # still falls back to the ordinary median for this quantity, unchanged.
+    sfn <- if(posterior.summary == 'mean') mean else
+      if(posterior.summary == 'pMedian') Hmisc::pMedian else median
     if('sigma1' %in% colnames(om)) {
       f$sigma1 <- sfn(om[, 'sigma1'])
       f$sigma2 <- sfn(om[, 'sigma2'])

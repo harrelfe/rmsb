@@ -4,7 +4,7 @@
 \alias{coef.rmsb}
 \title{Extract Bayesian Summary of Coefficients}
 \usage{
-\method{coef}{rmsb}(object, stat = c("mean", "median", "mode"), ...)
+\method{coef}{rmsb}(object, stat = c("mean", "median", "pMedian", "mode"), ...)
 }
 \arguments{
 \item{object}{an object created by an \code{rms} package Bayesian fitting function}
@@ -17,7 +17,7 @@
 a vector of intercepts and regression coefficients
 }
 \description{
-Computes either the posterior mean (default), posterior median, or posterior mode of the parameters in an \code{rms} Bayesian regression model
+Computes either the posterior mean (default), posterior median, posterior pseudomedian, or posterior mode of the parameters in an \code{rms} Bayesian regression model. The pseudomedian (\code{stat='pMedian'}) is the median of all pairwise averages of the posterior draws (the Hodges-Lehmann estimator), computed efficiently by \code{\link[Hmisc:pMedian]{Hmisc::pMedian()}} rather than by actually forming all pairs; it is highly robust to outliers in the posterior draws while being almost as efficient as the posterior mean.
 }
 \examples{
 \dontrun{

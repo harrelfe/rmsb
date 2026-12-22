@@ -8,7 +8,7 @@
   fit,
   newdata = NULL,
   times = NULL,
-  posterior.summary = c("mean", "median"),
+  posterior.summary = c("mean", "median", "pMedian"),
   conf.int = 0.95,
   ...
 )
@@ -21,7 +21,7 @@
 \item{times}{times for which estimates are desired; defaults, as in
 \code{\link[=Survival.borm]{Survival.borm()}}, to every modeled intercept}
 
-\item{posterior.summary}{\code{'mean'} (the default) or \code{'median'}}
+\item{posterior.summary}{\code{'mean'} (the default), \code{'median'} or \code{'pMedian'} (the Hodges-Lehmann pseudomedian; see \code{\link[=Survival.borm]{Survival.borm()}})}
 
 \item{conf.int}{highest posterior density interval probability;
 default \code{0.95}, set to \code{0} for none}

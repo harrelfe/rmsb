@@ -816,7 +816,13 @@ blrm <- function(formula, ppo = NULL, cppo = NULL,
   draws <- cbind(alphas, betas, taus)
 
   debug(8)
-  param <- rbind(mean = colMeans(draws), median = apply(draws, 2, median))
+  # Claude Sonnet 5 2026-12-22          1 line
+  # pMedian (Hodges-Lehmann pseudomedian: the median of all pairwise
+  # averages of the draws, computed efficiently by Hmisc::pMedian rather
+  # than actually forming all pairs) -- highly robust to outlying
+  # posterior draws while being nearly as efficient as the mean.
+  param <- rbind(mean = colMeans(draws), median = apply(draws, 2, median),
+                 pMedian = apply(draws, 2, Hmisc::pMedian))
   if (method != "sampling") {
     param <- rbind(mode = opt$coefficients, param)
     opt$coefficients <- NULL
@@ -1281,7 +1287,7 @@ print.blrm <- function(x, dec = 4, coefs = TRUE, intercepts = x$non.slopes < 10,
 ##' @param Zmatrix set to `FALSE` to exclude the partial PO Z matrix from the returned design matrix if `type='x'`
 ##' @param fun a function to evaluate on the linear predictor, e.g. a function created by [Mean.blrm()] or [Quantile.blrm()]
 ##' @param funint set to `FALSE` if `fun` is not a function such as the result of [Mean.blrm()], [Quantile.blrm()], or [ExProb.blrm()] that	contains an `intercepts` argument
-##' @param posterior.summary set to `'median'` or `'mode'` to use posterior median/mode instead of mean. For some `type`s set to `'all'` to compute the needed quantity for all posterior draws, and return one more dimension in the array.
+##' @param posterior.summary set to `'median'` to use the posterior median instead of the mean, or (as of 2026-12-22) `'pMedian'` for the Hodges-Lehmann pseudomedian -- the median of all pairwise averages of the posterior draws, computed efficiently by [Hmisc::pMedian()] rather than by forming all pairs -- which is highly robust to outlying draws while being almost as efficient as the mean. Set to `'all'` to compute the needed quantity for all posterior draws, and return one more dimension in the array.
 ##' @param cint probability for highest posterior density interval.  Set to `FALSE` to suppress calculation of the interval.
 ##' @param tmax for `type='mean'`, values of Y above `tmax` are set to `tmax` in computing the mean, giving for example restricted mean survival time for censored Y.  Must not exceed the largest Y value.
 ##' @return a data frame,  matrix, or vector with posterior summaries for the requested quantity, plus an attribute `'draws'` that has all the posterior draws for that quantity.  For `type='fitted'` and `type='fitted.ind'` this attribute is a 3-dimensional array representing draws x observations generating predictions x levels of Y.
@@ -1304,7 +1310,7 @@ predict.blrm <-
              "model.frame"
            ),
            se.fit = FALSE, codes = FALSE,
-           posterior.summary = c("mean", "median", "all"), cint = 0.95,
+           posterior.summary = c("mean", "median", "pMedian", "all"), cint = 0.95,
            tmax = NULL) {
     type <- match.arg(type)
     posterior.summary <- match.arg(posterior.summary)
@@ -1400,9 +1406,14 @@ predict.blrm <-
       taus <- draws[, taunam, drop = FALSE]
     }
 
+    # Claude Sonnet 5 2026-12-22          1 line
+    # pMedian: Hodges-Lehmann pseudomedian, computed efficiently by
+    # Hmisc::pMedian -- highly robust to outlying draws, almost as
+    # efficient as the mean.
     postsum <- switch(posterior.summary,
       mean = mean,
       median = median,
+      pMedian = Hmisc::pMedian,
       all = function(z) z
     )
 
@@ -1623,7 +1634,7 @@ print.predict.blrm <- function(x, digits = 3, ...) {
 ##' Creates a function to turn a posterior summarized linear predictor lp (e.g. using posterior mean of intercepts and slopes) computed at the reference intercept into e.g. an estimate of mean Y using the posterior mean of all the intercept.  `lptau` must be provided when call the created function if the model is a partial proportional odds model.
 ##' @param object a [blrm()] fit
 ##' @param codes if `TRUE`, use the integer codes \eqn{1,2,\ldots,k} for the \eqn{k}-level response in computing the predicted mean response.
-##' @param posterior.summary defaults to posterior mean; may also specify `"median"`.  Must be consistent with the summary used when creating `lp`.
+##' @param posterior.summary defaults to posterior mean; may also specify `"median"` or (as of 2026-12-22) `"pMedian"` for the Hodges-Lehmann pseudomedian -- the median of all pairwise averages of the posterior draws, computed efficiently by [Hmisc::pMedian()] rather than by forming all pairs -- which is highly robust to outlying draws while being almost as efficient as the mean.  Must be consistent with the summary used when creating `lp`.
 ##' @param tmax values of Y above `tmax` are set to `tmax` in computing the mean, giving for example restricted mean survival time for censored Y.  May also be given to the created function.
 ##' @param ... ignored
 ##' @return an R function
@@ -1631,7 +1642,7 @@ print.predict.blrm <- function(x, digits = 3, ...) {
 ##' @method Mean blrm
 ##' @export
 Mean.blrm <- function(object, codes = FALSE,
-                      posterior.summary = c("mean", "median"), tmax = NULL, ...) {
+                      posterior.summary = c("mean", "median", "pMedian"), tmax = NULL, ...) {
   posterior.summary <- match.arg(posterior.summary)
   ns <- Hmisc::num.intercepts(object)
   if (ns < 2) {
@@ -1717,14 +1728,14 @@ meanTmax <- function(values, tmax) {
 ##' Creates a function to turn a posterior summarized linear predictor lp (e.g. using posterior mean of intercepts and slopes) computed at the reference intercept into e.g. an estimate of a quantile of Y using the posterior mean of all the intercepts.  `lptau` must be provided when call the created function if the model is a partial proportional odds model.
 ##' @param object a [blrm()] fit
 ##' @param codes if `TRUE`, use the integer codes \eqn{1,2,\ldots,k} for the \eqn{k}-level response in computing the quantile
-##' @param posterior.summary defaults to posterior mean; may also specify `"median"`.  Must be consistent with the summary used when creating `lp`.
+##' @param posterior.summary defaults to posterior mean; may also specify `"median"` or (as of 2026-12-22) `"pMedian"` for the Hodges-Lehmann pseudomedian -- the median of all pairwise averages of the posterior draws, computed efficiently by [Hmisc::pMedian()] rather than by forming all pairs -- which is highly robust to outlying draws while being almost as efficient as the mean.  Must be consistent with the summary used when creating `lp`.
 ##' @param ... ignored
 ##' @return an R function
 ##' @author Frank Harrell
 ##' @method Quantile blrm
 ##' @export
 Quantile.blrm <- function(object, codes = FALSE,
-                          posterior.summary = c("mean", "median"), ...) {
+                          posterior.summary = c("mean", "median", "pMedian"), ...) {
   posterior.summary <- match.arg(posterior.summary)
   ns <- Hmisc::num.intercepts(object)
   if (ns < 2) {
@@ -1799,14 +1810,14 @@ Quantile.blrm <- function(object, codes = FALSE,
 ##'
 ##' For a [blrm()] object generates a function for computing the	estimates of the function Prob(Y>=y) given one or more values of the linear predictor using the reference (median) intercept.  This function can optionally be evaluated at only a set of user-specified	`y` values, otherwise a right-step function is returned.  There is a plot method for plotting the step functions, and if more than one linear predictor was evaluated multiple step functions are drawn. `ExProb` is especially useful for `nomogram()`.  The linear predictor argument is a posterior summarized linear predictor lp (e.g. using posterior mean of intercepts and slopes) computed at the reference intercept.  `lptau` must be provided when call the created function if the model is a partial proportional odds model.
 ##' @param object a [blrm()] fit
-##' @param posterior.summary defaults to posterior mean; may also specify `"median"`.  Must be consistent with the summary used when creating `lp`.
+##' @param posterior.summary defaults to posterior mean; may also specify `"median"` or (as of 2026-12-22) `"pMedian"` for the Hodges-Lehmann pseudomedian -- the median of all pairwise averages of the posterior draws, computed efficiently by [Hmisc::pMedian()] rather than by forming all pairs -- which is highly robust to outlying draws while being almost as efficient as the mean.  Must be consistent with the summary used when creating `lp`.
 ##' @param ... ignored
 ##' @return an R function
 ##' @author Frank Harrell
 ##' @method ExProb blrm
 ##' @export
 ExProb.blrm <- function(object,
-                        posterior.summary = c("mean", "median"), ...) {
+                        posterior.summary = c("mean", "median", "pMedian"), ...) {
   posterior.summary <- match.arg(posterior.summary)
   ns <- num.intercepts(object)
   if (ns < 2) {

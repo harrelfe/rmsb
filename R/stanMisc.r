@@ -268,7 +268,7 @@ stanliDiagnostics <- function(g, vsum) {
 
 ##' Extract Bayesian Summary of Coefficients
 ##'
-##' Computes either the posterior mean (default), posterior median, or posterior mode of the parameters in an `rms` Bayesian regression model
+##' Computes either the posterior mean (default), posterior median, posterior pseudomedian, or posterior mode of the parameters in an `rms` Bayesian regression model. The pseudomedian (`stat='pMedian'`) is the median of all pairwise averages of the posterior draws (the Hodges-Lehmann estimator), computed efficiently by [Hmisc::pMedian()] rather than by actually forming all pairs; it is highly robust to outliers in the posterior draws while being almost as efficient as the posterior mean.
 ##' @param object an object created by an `rms` package Bayesian fitting function
 ##' @param stat name of measure of posterior distribution central tendency to compute
 ##' @param ... ignored
@@ -280,7 +280,7 @@ stanliDiagnostics <- function(g, vsum) {
 ##' }
 ##' @author Frank Harrell
 ##' @export
-coef.rmsb <- function(object, stat=c('mean', 'median', 'mode'), ...) {
+coef.rmsb <- function(object, stat=c('mean', 'median', 'pMedian', 'mode'), ...) {
 	stat <- match.arg(stat)
 	# pmode <- function(x) {
 	# 	dens <- density(x)
@@ -679,7 +679,7 @@ plot.PostF <- function(x, ..., cint=0.95, label=NULL,
 
 ##' Get a Bayesian Parameter Vector Summary
 ##'
-##' Retrieves posterior mean, median, or mode (if available)
+##' Retrieves posterior mean, median, pseudomedian, or mode (if available). The pseudomedian (`posterior.summary='pMedian'`) is the median of all pairwise averages of the posterior draws (the Hodges-Lehmann estimator), computed efficiently by [Hmisc::pMedian()] rather than by actually forming all pairs; it is highly robust to outliers in the posterior draws while being almost as efficient as the posterior mean.
 ##' @param fit a Bayesian model fit from `rmsb`
 ##' @param posterior.summary which summary statistic (Bayesian point estimate) to fetch
 ##' @param what specifies which coefficients to include.  Default is all.  Specify `what="betas"` to include only intercepts and betas if the model has partial proportional odds ([blrm()]'s `pppo`) or Y-dependent predictor effects ([borm()]'s `yde`/`ytrans`) parameters (i.e., exclude the tau parameters).  Specify `what="taus"` to include only the tau parameters.
@@ -687,7 +687,7 @@ plot.PostF <- function(x, ..., cint=0.95, label=NULL,
 ##' @author Frank Harrell
 ##' @md
 ##' @export
-getParamCoef <- function(fit, posterior.summary=c('mean', 'median', 'mode'),
+getParamCoef <- function(fit, posterior.summary=c('mean', 'median', 'pMedian', 'mode'),
                          what=c('both', 'betas', 'taus')) {
   posterior.summary <- match.arg(posterior.summary)
   what              <- match.arg(what)
@@ -729,8 +729,14 @@ getParamCoef <- function(fit, posterior.summary=c('mean', 'median', 'mode'),
                 betas = 1 : (p - ntau),
                 taus  = (p - ntau + 1) : p)
     }
-  if(posterior.summary == 'mode' && 'mode' %nin% rownames(param))
-    stop('posterior mode not included in model fit')
+  # Claude Sonnet 5 2026-12-22          2 lines
+  # Generalized from a 'mode'-only check so the identical guard also
+  # covers 'pMedian' on a fit made with an older rmsb version (mode is
+  # conditionally absent depending on method=; pMedian is unconditionally
+  # computed going forward but absent on any pre-existing fit object).
+  if(posterior.summary %nin% c('mean', 'median') && posterior.summary %nin% rownames(param))
+    stop('posterior ', posterior.summary, ' not included in model fit',
+         if(posterior.summary == 'pMedian') ' (fit made with an older rmsb version -- refit to get it)' else '')
   # Claude Sonnet 5 2026-11-27
   # drop=FALSE + a separate names() assignment, not the bare
   # param[posterior.summary, i] this used to end with: a plain single-

@@ -4,13 +4,13 @@
 \alias{latex.borm}
 \title{Typeset a borm Fit in Mathematical Notation}
 \usage{
-\method{latex}{borm}(object, posterior.summary = c("mean", "median", "mode"), ...)
+\method{latex}{borm}(object, posterior.summary = c("mean", "median", "pMedian", "mode"), ...)
 }
 \arguments{
 \item{object}{a fit from \code{\link[=borm]{borm()}}}
 
-\item{posterior.summary}{\code{'mean'} (the default), \code{'median'} or
-\code{'mode'}.  \code{'mode'} is available only when the fit was run with
+\item{posterior.summary}{\code{'mean'} (the default), \code{'median'},
+\code{'pMedian'} or \code{'mode'}.  \code{'mode'} is available only when the fit was run with
 the posterior mode computed (see \code{\link[=borm]{borm()}}).}
 
 \item{...}{other arguments passed to \code{\link[rms:latex.orm]{rms::latex.orm()}}, such as
@@ -26,8 +26,13 @@ for \code{\link[rms:orm]{rms::orm()}} fits,
 after replacing the posterior draws with point estimates of all the
 parameters: intercepts, regression coefficients, and, for a fit with
 Y-dependent effects (\code{yde}/\code{ytrans}), the \code{tau} parameters.  The point
-estimates are the posterior means, medians or modes as chosen by
-\code{posterior.summary}, the same way \code{summary()} does for an \code{rmsb} fit.
+estimates are the posterior means, medians, pseudomedians or modes as
+chosen by \code{posterior.summary}, the same way \code{summary()} does for an
+\code{rmsb} fit.  The pseudomedian (\code{posterior.summary='pMedian'}) is the
+Hodges-Lehmann estimator -- the median of all pairwise averages of the
+posterior draws, computed efficiently by \code{\link[Hmisc:pMedian]{Hmisc::pMedian()}} rather
+than by forming all pairs -- which is highly robust to outlying draws
+while being almost as efficient as the mean.
 For a fit with random intercepts the random-intercept SD (or, with
 \code{mix_re}, \code{sigma1} and \code{sigma2}) is summarized the same way, except
 that the posterior median is used for it when

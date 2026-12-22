@@ -4,12 +4,12 @@
 \alias{ExProb.blrm}
 \title{Function Generator for Exceedance Probabilities for \code{\link[=blrm]{blrm()}}}
 \usage{
-\method{ExProb}{blrm}(object, posterior.summary = c("mean", "median"), ...)
+\method{ExProb}{blrm}(object, posterior.summary = c("mean", "median", "pMedian"), ...)
 }
 \arguments{
 \item{object}{a \code{\link[=blrm]{blrm()}} fit}
 
-\item{posterior.summary}{defaults to posterior mean; may also specify \code{"median"}.  Must be consistent with the summary used when creating \code{lp}.}
+\item{posterior.summary}{defaults to posterior mean; may also specify \code{"median"} or (as of 2026-12-22) \code{"pMedian"} for the Hodges-Lehmann pseudomedian -- the median of all pairwise averages of the posterior draws, computed efficiently by \code{\link[Hmisc:pMedian]{Hmisc::pMedian()}} rather than by forming all pairs -- which is highly robust to outlying draws while being almost as efficient as the mean.  Must be consistent with the summary used when creating \code{lp}.}
 
 \item{...}{ignored}
 }

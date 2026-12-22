@@ -903,7 +903,13 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
   draws <- cbind(alphas, betas, taus)
 
   debug(4)
-  param <- rbind(mean = colMeans(draws), median = apply(draws, 2, median))
+  # Claude Sonnet 5 2026-12-22          1 line
+  # pMedian (Hodges-Lehmann pseudomedian: the median of all pairwise
+  # averages of the draws, computed efficiently by Hmisc::pMedian rather
+  # than actually forming all pairs) -- highly robust to outlying
+  # posterior draws while being nearly as efficient as the mean.
+  param <- rbind(mean = colMeans(draws), median = apply(draws, 2, median),
+                 pMedian = apply(draws, 2, Hmisc::pMedian))
   if (method != "sampling") {
     param <- rbind(mode = opt$coefficients, param)
     opt$coefficients <- NULL
@@ -1411,6 +1417,13 @@ bormPredictYde <- function(object, ..., Zmatrix = TRUE, zcppo = TRUE,
   # since only type='quantile' uses it; an un-matched default would error
   # on every OTHER type's call even though method is irrelevant there.
   method <- match.arg(method)
+  # Claude Sonnet 5 2026-12-22          3 lines
+  # Picks the actual summarizing function for a non-'mean' posterior.summary
+  # ('median' or the Hodges-Lehmann pseudomedian 'pMedian', computed
+  # efficiently by Hmisc::pMedian) -- unused (and harmless to compute) when
+  # posterior.summary is 'mean' or 'all', which have their own code paths.
+  medianFun <- switch(posterior.summary, median = median,
+                       pMedian = Hmisc::pMedian, NULL)
   # Claude Sonnet 5 2026-11-21          6 lines
   # 'fitted'/'fitted.ind'/'mean' ported from rms::ormPredictYde()'s own
   # bilinear factorization (Z %*% Tau %*% t(ytransmat)), generalized to
@@ -1572,7 +1585,7 @@ bormPredictYde <- function(object, ..., Zmatrix = TRUE, zcppo = TRUE,
         R[, d]  <- values[1] + as.vector(cumprob(lp_full) %*% dvalues)
       }
       if (posterior.summary == "all") return(t(R))
-      postsum <- if (posterior.summary == "mean") rowMeans(R) else apply(R, 1, median)
+      postsum <- if (posterior.summary == "mean") rowMeans(R) else apply(R, 1, medianFun)
       if (!cint) return(postsum)
       hpd <- apply(R, 1, HPDint, prob = cint)
       return(list(mean = postsum, lower = hpd[1, ], upper = hpd[2, ]))
@@ -1619,7 +1632,7 @@ bormPredictYde <- function(object, ..., Zmatrix = TRUE, zcppo = TRUE,
         if (nq == 1) return(t(R[, , 1]))
         return(aperm(R, c(2, 1, 3)))
       }
-      postsum <- if (posterior.summary == "mean") apply(R, c(1, 3), mean) else apply(R, c(1, 3), median)
+      postsum <- if (posterior.summary == "mean") apply(R, c(1, 3), mean) else apply(R, c(1, 3), medianFun)
       rownames(postsum) <- rownames(X)
       if (nq == 1) postsum <- postsum[, 1]
       if (!cint) return(postsum)
@@ -1632,33 +1645,68 @@ bormPredictYde <- function(object, ..., Zmatrix = TRUE, zcppo = TRUE,
       return(list(quantile = postsum, lower = lower, upper = upper))
     }
 
-    ## type %in% c('fitted', 'fitted.ind'): only posterior.summary='mean'
-    ## with no cint is supported so far -- 'median'/'all'/HPD would need
-    ## every draw's full n x k table stored at once (ndraws*n*k), not
-    ## just a running sum, a materially larger memory commitment not
-    ## attempted in this pass. posterior.summary!='mean' is a deliberate
-    ## ask and stops; cint, whose default (0.95, from predict.borm()'s
-    ## own formal) is NOT a deliberate ask when the caller never
-    ## mentioned it, only warns and is ignored -- stopping on cint's
-    ## mere default would break plain predict(fit, nd, type='fitted').
-    if (posterior.summary != "mean")
+    # Claude Sonnet 5 2026-12-22          entire block
+    # type %in% c('fitted', 'fitted.ind'): posterior.summary='mean' keeps
+    # the original running-sum accumulation (O(n*k) memory, independent of
+    # ndraws) UNCHANGED below. posterior.summary='median'/'pMedian' are
+    # also supported, but neither is obtainable from a running sum the way
+    # a mean is -- both are order-statistic-like functionals (pMedian, the
+    # Hodges-Lehmann pseudomedian -- the median of all pairwise averages of
+    # the draws, computed efficiently via Hmisc::pMedian rather than by
+    # forming all pairs -- is highly robust to outlying draws while being
+    # almost as efficient as the mean, but still needs every draw's value,
+    # not a running total); every draw's own n x k table must be retained
+    # simultaneously so each of the n*k cells can be summarized across all
+    # ndraws draws. That full ndraws*n*k array is therefore only built for
+    # posterior.summary %in% c('median','pMedian'), and only after checking
+    # it does not exceed a 1e7-cell limit -- 'fitted'/'fitted.ind' are the
+    # only two types whose per-draw array has a k dimension at all (type=
+    # 'mean'/'quantile'/'lp' already collapse over k, to one number per
+    # observation per draw, before ever storing anything across draws,
+    # which is why they support posterior.summary='median'/'pMedian'
+    # unconditionally with no analogous guard). 'all' and cint/HPD remain
+    # unimplemented for 'fitted'/'fitted.ind' regardless of
+    # posterior.summary (same full-table reason, just not asked for here);
+    # cint's default (0.95, from predict.borm()'s own formal) is NOT a
+    # deliberate ask when the caller never mentioned it, so it only warns
+    # and is ignored rather than stopping, as before.
+    if (posterior.summary %nin% c("mean", "median", "pMedian"))
       stop("type='", type, "' for a borm() fit using yde/ytrans currently only ",
-           "supports posterior.summary='mean' (median/all would need every ",
-           "draw's full table stored at once) -- use type='lp' with ycut= ",
-           "for a single-cutpoint posterior summary instead")
+           "supports posterior.summary='mean', 'median' or 'pMedian' (posterior.summary=",
+           "'all' would need every draw's full table stored at once) -- use ",
+           "type='lp' with ycut= for a single-cutpoint posterior summary instead")
     if (cint)
       warning("cint is not yet supported for type='", type, "' on a borm() ",
               "fit using yde/ytrans (would need every draw's full table ",
               "stored at once, i.e. HPD per cell) -- returning the ",
-              "posterior mean with no interval")
-    Psum <- matrix(0, n, k)
-    for (d in 1 : ndraws) {
-      Tau_d   <- matrix(draws[d, taunam], nrow = qyde, ncol = myde)
-      ZTau_d  <- (Z %*% Tau_d) %*% t(ytransmat_cut)
-      lp_full <- sweep(ZTau_d, 2, draws[d, alphaname], "+") + Xbeta[, d]
-      Psum    <- Psum + cumprob(lp_full)
+              "posterior ", posterior.summary, " with no interval")
+    if (posterior.summary == "mean") {
+      Psum <- matrix(0, n, k)
+      for (d in 1 : ndraws) {
+        Tau_d   <- matrix(draws[d, taunam], nrow = qyde, ncol = myde)
+        ZTau_d  <- (Z %*% Tau_d) %*% t(ytransmat_cut)
+        lp_full <- sweep(ZTau_d, 2, draws[d, alphaname], "+") + Xbeta[, d]
+        Psum    <- Psum + cumprob(lp_full)
+      }
+      P <- Psum / ndraws
+    } else {
+      ncell <- as.double(ndraws) * as.double(n) * as.double(k)
+      if (ncell > 1e7)
+        stop("type='", type, "' with posterior.summary='", posterior.summary,
+             "' would need to store ndraws*n*k = ", ndraws, "*", n, "*", k, " = ",
+             format(ncell, scientific = FALSE, big.mark = ","),
+             " values at once, exceeding the 1e7-cell limit -- reduce the ",
+             "number of requested observations or posterior draws, or use ",
+             "posterior.summary='mean' instead")
+      Parr <- array(NA_real_, dim = c(ndraws, n, k))
+      for (d in 1 : ndraws) {
+        Tau_d   <- matrix(draws[d, taunam], nrow = qyde, ncol = myde)
+        ZTau_d  <- (Z %*% Tau_d) %*% t(ytransmat_cut)
+        lp_full <- sweep(ZTau_d, 2, draws[d, alphaname], "+") + Xbeta[, d]
+        Parr[d, , ] <- cumprob(lp_full)
+      }
+      P <- apply(Parr, c(2, 3), medianFun)
     }
-    P <- Psum / ndraws
     if (type == "fitted") {
       dimnames(P) <- list(rownames(X), alphaname)
       return(drop(P))
@@ -1701,7 +1749,7 @@ bormPredictYde <- function(object, ..., Zmatrix = TRUE, zcppo = TRUE,
   if (posterior.summary == "all") {
     return(t(r))
   }
-  postsum <- if (posterior.summary == "mean") rowMeans(r) else apply(r, 1, median)
+  postsum <- if (posterior.summary == "mean") rowMeans(r) else apply(r, 1, medianFun)
   if (!cint) {
     return(postsum)
   }
@@ -2089,12 +2137,16 @@ print.borm <- function(x, dec = 4, coefs = TRUE, intercepts = x$non.slopes < 10,
   )))
 
   if (coefs)
+    # Claude Sonnet 5 2026-12-22          1 line
+    # nobeta=TRUE: print.borm only, per Frank's request -- drops the
+    # "Beta" suffix from column headings and maps the pMedian column
+    # (otherwise unmapped, giving an NA heading) to 'pMedian'.
     z <- c(z, list(rms::prModItem(
       "coefmatrix",
       list(bayes = print.rmsb(x,
         prob = prob, intercepts = intercepts,
         pr = FALSE
-      ))
+      ), nobeta = TRUE)
     )))
 
   if (length(x$pcontrast))
@@ -2125,7 +2177,7 @@ print.borm <- function(x, dec = 4, coefs = TRUE, intercepts = x$non.slopes < 10,
 # identical logic, borm's own S3 methods simply delegate to them.
 ##' Make Predictions from a `borm()` Fit
 ##'
-##' Predict method for [borm()] objects. When the fit did not use `yde`/`ytrans`, delegates entirely to [predict.blrm()], which is already link-and-model-structure-agnostic (dispatches via `object$link`/`rms::probabilityFamilies`, with its only `ppo`/`cppo`-specific logic guarded behind fields `borm()` always sets to 0/`NULL`). When the fit did use `yde`/`ytrans`, has its own `yde`-aware implementation for `type='lp'`, `'x'`, `'fitted'`, `'fitted.ind'`, `'mean'`, and (as of 2026-11-26) `'quantile'` -- each loops once per posterior draw (there is no single MLE the way there is for [rms::orm()]'s own `yde` mechanism) and supports `posterior.summary='mean'`/`'median'`/`'all'` plus an HPD interval via `cint`, except `'fitted'`/`'fitted.ind'`, which so far only support `posterior.summary='mean'` with no interval (would need every draw's full table stored at once). `type='quantile'` requires `q` (the quantile, e.g. `q=.5` for the median); its point estimate is the posterior mean/median of each draw's OWN quantile (inverting each draw's cumulative-probability curve separately), not the quantile of the posterior-mean curve -- the two are close but not identical. Other types, and a `fun=` that is an actual function (as opposed to the recognized strings `'mean'`/`'quantile'`, handled via [rmsb::Mean.borm()]/[rmsb::Quantile.borm()] or directly through [rms::Predict()]), are not yet implemented for a `yde`-fitted model and raise an informative error rather than silently ignoring the Y-dependent effect, since [predict.blrm()]'s own (hardcoded single-column `cppo`) logic cannot be reused unchanged for `borm()`'s matrix-valued `tau`.
+##' Predict method for [borm()] objects. When the fit did not use `yde`/`ytrans`, delegates entirely to [predict.blrm()], which is already link-and-model-structure-agnostic (dispatches via `object$link`/`rms::probabilityFamilies`, with its only `ppo`/`cppo`-specific logic guarded behind fields `borm()` always sets to 0/`NULL`). When the fit did use `yde`/`ytrans`, has its own `yde`-aware implementation for `type='lp'`, `'x'`, `'fitted'`, `'fitted.ind'`, `'mean'`, and (as of 2026-11-26) `'quantile'` -- each loops once per posterior draw (there is no single MLE the way there is for [rms::orm()]'s own `yde` mechanism) and supports `posterior.summary='mean'`/`'median'`/`'pMedian'` for `'fitted'`/`'fitted.ind'`, plus `'all'` and an HPD interval via `cint` for the other types (`'lp'`, `'mean'`, `'quantile'`). `posterior.summary='pMedian'` (as of 2026-12-22) gives the Hodges-Lehmann pseudomedian -- the median of all pairwise averages of the posterior draws, computed efficiently by [Hmisc::pMedian()] rather than by forming all pairs -- which is highly robust to outlying draws while being almost as efficient as the mean. `'fitted'`/`'fitted.ind'` do not support `posterior.summary='all'` or `cint` (would need every draw's full `n x k` table retained at once just to return it/take an HPD per cell); if `cint` is left at this function's own default (never explicitly requested) it is silently treated as 0 for these two types, rather than warning on every default call -- an explicit `cint=` request still warns and is dropped. Their `posterior.summary='median'`/`'pMedian'` additionally stop with a clear error, before doing any work, if `ndraws*n*k` (`n` = number of requested predictions, `k` = number of distinct Y levels less one) exceeds 1e7 -- unlike a mean, neither can be accumulated from a running sum, so each requires that whole `ndraws x n x k` array in memory at once, which the large-`k` continuous-Y regime `yde` targets can make enormous; `posterior.summary='mean'` is unaffected by this limit, since it still only ever needs an `n x k` running total. `type='quantile'` requires `q` (the quantile, e.g. `q=.5` for the median); its point estimate is the posterior mean/median/pseudomedian of each draw's OWN quantile (inverting each draw's cumulative-probability curve separately), not the quantile of the posterior-summarized curve -- these are close but not identical. Other types, and a `fun=` that is an actual function (as opposed to the recognized strings `'mean'`/`'quantile'`, handled via [rmsb::Mean.borm()]/[rmsb::Quantile.borm()] or directly through [rms::Predict()]), are not yet implemented for a `yde`-fitted model and raise an informative error rather than silently ignoring the Y-dependent effect, since [predict.blrm()]'s own (hardcoded single-column `cppo`) logic cannot be reused unchanged for `borm()`'s matrix-valued `tau`.
 ##' @param object a [borm()] fit object
 ##' @param ... passed to [predict.blrm()], or (for a `yde`-fitted model) to [rms::predictrms()]
 ##' @param kint see [predict.blrm()]
@@ -2154,7 +2206,7 @@ predict.borm <- function(object, ...,
                            "adjto.data.frame", "model.frame"
                          ),
                          se.fit = FALSE, codes = FALSE,
-                         posterior.summary = c("mean", "median", "all"), cint = 0.95,
+                         posterior.summary = c("mean", "median", "pMedian", "all"), cint = 0.95,
                          # Claude Sonnet 5 2026-11-26
                          # q/method: only used by type='quantile' (see
                          # bormPredictYde()'s own match.arg(method), which
@@ -2168,6 +2220,17 @@ predict.borm <- function(object, ...,
   if (length(tmax) && type != "mean") stop('tmax applies only to type="mean"')
   qyde <- object$qyde
   if (!length(qyde)) qyde <- 0L
+  # Claude Sonnet 5 2026-12-22          6 lines
+  # type='fitted'/'fitted.ind' on a yde-fitted borm() cannot yet compute
+  # an HPD interval (see bormPredictYde(): would need every draw's full
+  # table stored at once). When the caller left cint at this function's
+  # own default (never explicitly asked for an interval), silently use
+  # cint=0 instead of warning on every default call; an explicit cint=
+  # request still warns, as before. Does not apply to an ordinary
+  # (non-yde) fit, which delegates to predict.blrm() below and fully
+  # supports cint for these types (the full draws x n x k array is
+  # always built there, regardless of posterior.summary).
+  if (qyde > 0 && missing(cint) && type %in% c("fitted", "fitted.ind")) cint <- 0
   if (qyde == 0) {
     if (type == 'quantile')
       stop("type='quantile' is not implemented for predict.borm() on an ",
@@ -2204,7 +2267,7 @@ predict.borm <- function(object, ...,
 ##' @author Frank Harrell
 ##' @noRd
 bormYdeMean <- function(object, codes = FALSE) {
-  function(newdata = NULL, posterior.summary = c('mean', 'median', 'all'),
+  function(newdata = NULL, posterior.summary = c('mean', 'median', 'pMedian', 'all'),
            cint = 0, tmax = NULL, ...) {
     if (! length(newdata))
       stop("Mean() for a borm() fit using yde/ytrans must be called with ",
@@ -2290,7 +2353,7 @@ bormYdeInvertP <- function(P, q, values, method, cumprob, inverse) {
 ##' @noRd
 bormYdeQuantile <- function(object, codes = FALSE) {
   function(q = .5, newdata = NULL,
-           posterior.summary = c('mean', 'median', 'all'),
+           posterior.summary = c('mean', 'median', 'pMedian', 'all'),
            method = c('interpolated', 'discrete'), cint = 0, ...) {
     if (! length(newdata))
       stop("Quantile() for a borm() fit using yde/ytrans must be called with ",

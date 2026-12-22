@@ -51,9 +51,14 @@ utils::globalVariables('time')
 ##' via a running sum across draws that is never fully materialized
 ##' (`O(n times the number of distinct intercepts touched)` memory,
 ##' independent of the number of posterior draws). A highest posterior
-##' density interval, or `posterior.summary='median'`, cannot be
-##' streamed this way -- both need every draw's value at every touched
-##' point stored at once. When that would require more than
+##' density interval, or `posterior.summary='median'`/`'pMedian'`, cannot
+##' be streamed this way -- all three need every draw's value at every
+##' touched point stored at once. `posterior.summary='pMedian'` (as of
+##' 2026-12-22) gives the Hodges-Lehmann pseudomedian -- the median of all
+##' pairwise averages of the posterior draws, computed efficiently by
+##' [Hmisc::pMedian()] rather than by forming all pairs -- which is highly
+##' robust to outlying draws while being almost as efficient as the mean.
+##' When computing any of these would require more than
 ##' `hpd_threshold` total values, this stops with an informative error
 ##' (naming the actual counts) rather than attempting to materialize an
 ##' array that may not fit in memory -- Frank's explicit choice, with
@@ -64,7 +69,7 @@ utils::globalVariables('time')
 ##' @param hpd_threshold maximum allowed `(number of posterior draws) *
 ##'   (number of distinct intercepts actually needed)` before a request
 ##'   needing every draw's value (`conf.int>0`, or
-##'   `posterior.summary='median'`) is refused rather than attempted
+##'   `posterior.summary` of `'median'`/`'pMedian'`) is refused rather than attempted
 ##' @param ... ignored; present only so this method's formals match the
 ##'   `Survival` generic's own `function(object, ...)` signature
 ##' @return a function of `times`, `newdata` (required -- there is no
@@ -132,13 +137,13 @@ Survival.borm <- function(object, precision = 7, hpd_threshold = 1.5e7, ...) {
   }
 
   g <- function(times = numeric(0), newdata = NULL,
-                posterior.summary = c('mean', 'median'), cint = 0,
+                posterior.summary = c('mean', 'median', 'pMedian'), cint = 0,
                 forcedf = FALSE, zero = FALSE, precision = 7, ...) {
     if (! length(newdata))
       stop("Survival() for a borm() fit must be called with newdata (the ",
            "original covariate data frame) -- there is no single linear ",
            "predictor that represents every posterior draw.")
-    posterior.summary <- match.arg(posterior.summary, c('mean', 'median'))
+    posterior.summary <- match.arg(posterior.summary, c('mean', 'median', 'pMedian'))
 
     len_t <- length(times)
     if (len_t) {
@@ -188,13 +193,18 @@ Survival.borm <- function(object, precision = 7, hpd_threshold = 1.5e7, ...) {
     pos      <- match(ints, needed)   # maps each w-row to its column within `needed`
     idx      <- cbind(w$Xrow, pos)
 
-    needFull <- cint > 0 || posterior.summary == 'median'
+    # Claude Sonnet 5 2026-12-22          1 line
+    # pMedian needs the identical full-array treatment as median (both are
+    # order-statistic-like functionals that cannot be accumulated from a
+    # running sum), hence grouped with it here.
+    needFull <- cint > 0 || posterior.summary %in% c('median', 'pMedian')
     total_cells <- ndraws * length(needed)
     if (needFull && total_cells > hpd_threshold)
       stop("Survival() for this borm() fit would need every one of ", ndraws,
            " posterior draws' values at ", length(needed), " distinct times/",
            "intercepts (", format(total_cells, big.mark = ','), " total values) ",
-           "to compute ", if (cint > 0) "conf.int" else "posterior.summary='median'",
+           "to compute ", if (cint > 0) "conf.int" else
+             paste0("posterior.summary='", posterior.summary, "'"),
            ", exceeding the limit of ", format(hpd_threshold, big.mark = ','),
            " -- specify fewer times=, or use the default posterior.summary='mean' ",
            "with cint=0 for a cheap running-mean result instead")
@@ -242,8 +252,11 @@ Survival.borm <- function(object, precision = 7, hpd_threshold = 1.5e7, ...) {
         Svals[, d] <- Pd[idx]
         if (!is.na(lastpos)) Lvals[, d] <- Pd[, lastpos]
       }
+      # Claude Sonnet 5 2026-12-22          3 lines
+      # pMedian: Hodges-Lehmann pseudomedian via Hmisc::pMedian.
       postsum <- if (posterior.summary == 'mean') rowMeans else
-        function(x) apply(x, 1, median)
+        if (posterior.summary == 'pMedian') function(x) apply(x, 1, Hmisc::pMedian) else
+          function(x) apply(x, 1, median)
       surv      <- postsum(Svals)
       surv_last <- if (!is.na(lastpos)) postsum(Lvals) else rep(NA_real_, n)
       if (cint > 0) {
@@ -313,7 +326,7 @@ Survival.borm <- function(object, precision = 7, hpd_threshold = 1.5e7, ...) {
 ##' @param newdata data frame defining covariate settings (required)
 ##' @param times times for which estimates are desired; defaults, as in
 ##'   [Survival.borm()], to every modeled intercept
-##' @param posterior.summary `'mean'` (the default) or `'median'`
+##' @param posterior.summary `'mean'` (the default), `'median'` or `'pMedian'` (the Hodges-Lehmann pseudomedian; see [Survival.borm()])
 ##' @param conf.int highest posterior density interval probability;
 ##'   default `0.95`, set to `0` for none
 ##' @param ... ignored
@@ -325,7 +338,7 @@ Survival.borm <- function(object, precision = 7, hpd_threshold = 1.5e7, ...) {
 ##' @export
 ##' @md
 survest.borm <- function(fit, newdata = NULL, times = NULL,
-                         posterior.summary = c('mean', 'median'),
+                         posterior.summary = c('mean', 'median', 'pMedian'),
                          conf.int = 0.95, ...) {
   if (! length(newdata))
     stop("survest() for a borm() fit must be called with newdata (the ",

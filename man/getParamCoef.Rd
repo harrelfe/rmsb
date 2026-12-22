@@ -6,7 +6,7 @@
 \usage{
 getParamCoef(
   fit,
-  posterior.summary = c("mean", "median", "mode"),
+  posterior.summary = c("mean", "median", "pMedian", "mode"),
   what = c("both", "betas", "taus")
 )
 }
@@ -21,7 +21,7 @@ getParamCoef(
 vector of regression coefficients
 }
 \description{
-Retrieves posterior mean, median, or mode (if available)
+Retrieves posterior mean, median, pseudomedian, or mode (if available). The pseudomedian (\code{posterior.summary='pMedian'}) is the median of all pairwise averages of the posterior draws (the Hodges-Lehmann estimator), computed efficiently by \code{\link[Hmisc:pMedian]{Hmisc::pMedian()}} rather than by actually forming all pairs; it is highly robust to outliers in the posterior draws while being almost as efficient as the posterior mean.
 }
 \author{
 Frank Harrell

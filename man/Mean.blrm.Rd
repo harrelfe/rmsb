@@ -7,7 +7,7 @@
 \method{Mean}{blrm}(
   object,
   codes = FALSE,
-  posterior.summary = c("mean", "median"),
+  posterior.summary = c("mean", "median", "pMedian"),
   tmax = NULL,
   ...
 )
@@ -17,7 +17,7 @@
 
 \item{codes}{if \code{TRUE}, use the integer codes \eqn{1,2,\ldots,k} for the \eqn{k}-level response in computing the predicted mean response.}
 
-\item{posterior.summary}{defaults to posterior mean; may also specify \code{"median"}.  Must be consistent with the summary used when creating \code{lp}.}
+\item{posterior.summary}{defaults to posterior mean; may also specify \code{"median"} or (as of 2026-12-22) \code{"pMedian"} for the Hodges-Lehmann pseudomedian -- the median of all pairwise averages of the posterior draws, computed efficiently by \code{\link[Hmisc:pMedian]{Hmisc::pMedian()}} rather than by forming all pairs -- which is highly robust to outlying draws while being almost as efficient as the mean.  Must be consistent with the summary used when creating \code{lp}.}
 
 \item{tmax}{values of Y above \code{tmax} are set to \code{tmax} in computing the mean, giving for example restricted mean survival time for censored Y.  May also be given to the created function.}
 
