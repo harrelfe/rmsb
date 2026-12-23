@@ -399,7 +399,11 @@ plot.rmsb <- function(x, which=NULL, nrow=NULL, ncol=NULL, prob=0.95,
   est   <- x$param
   if(length(omega)) {
     draws <- cbind(draws, omega)
-    g <- function(x) c(mode=NA, mean=mean(x), median=median(x))
+    # Claude Sonnet 5 2026-12-22          1 line
+    # x$param can now have a pMedian row (see blrm/borm); g() must supply
+    # every stat that appears in rownames(est) or the reindex below fails
+    g <- function(x) c(mode=NA, mean=mean(x), median=median(x),
+                        pMedian=Hmisc::pMedian(x))
     osummary <- apply(omega, 2, g)
     osummary <- osummary[rownames(est),, drop=FALSE]
     est      <- cbind(est, osummary)
