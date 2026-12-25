@@ -1,7 +1,7 @@
 Package: rmsb
 Title: Bayesian Regression Modeling Strategies
-Version: 2.0-1
-Date: 2026-12-22
+Version: 2.1-0
+Date: 2026-12-25
 Authors@R:
     c(person(given = "Frank",
            family = "Harrell",

@@ -106,10 +106,11 @@
 //
 // No ppo/cppo Stan code is included: borm's yde (above) plays that
 // role instead. pcontrast is supported (C/cmus/csds below, identical
-// mechanism to blrm's own); tau's prior is a single scalar-SD
-// normal(0, tausd) on every entry by default, not pcontrast/npcontrast
-// based (unlike blrm's own constrained-PPO tau, which has no default
-// prior at all) -- Frank's explicit choice for borm.
+// mechanism to blrm's own); tau's optional default prior is a single
+// scalar-SD normal(0, tausd) on every entry, used only when tauprior == 1.
+// With tauprior == 0 (R: tausd=Inf, the default, or npcontrast given)
+// there is no default prior on tau, as for blrm's own constrained-PPO
+// tau, and npcontrast is the only source of priors on tau.
 
 functions {
   // ---- per-family stable log CDF / log complementary CDF ----
@@ -369,6 +370,8 @@ data {
   matrix[N, q] Z;                    // yde design matrix (CENTERED, QR-orthogonalized in R)
   matrix[k, m] ytransmat;            // ytrans(ylev), auto-centered/scaled in R; k rows
   real<lower = 0> tausd;             // prior SD for tau, elementwise normal(0, tausd)
+  // Claude Sonnet 5.5 High 2026-12-25          1 line
+  int<lower = 0, upper = 1> tauprior; // 1: normal(0, tausd) on every tau entry; 0: no default prior on tau
   // Precomputed via rms::ormIdx() in R; see lrmconppo.stan.
   array[N] int<lower = 1, upper = k - 1> ia;  // intercept index for p1
   array[N] int<lower = 0, upper = k - 1> ia2; // intercept index for p2 (0 = none)
@@ -571,5 +574,8 @@ model {
   // constrained-PPO tau, which has no default prior at all and relies
   // solely on npcontrast). A no-op when q==0 or m==0 (to_vector of a
   // zero-sized matrix has zero elements).
-  if (q > 0 && m > 0) target += normal_lpdf(to_vector(tau) | 0, tausd);
+  // Claude Sonnet 5.5 High 2026-12-25          1 line
+  // The default prior is applied only when tauprior == 1; R sets it to 0
+  // for tausd=Inf (the default) and whenever npcontrast is given.
+  if (tauprior == 1 && q > 0 && m > 0) target += normal_lpdf(to_vector(tau) | 0, tausd);
 }

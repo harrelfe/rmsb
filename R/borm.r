@@ -4,11 +4,13 @@
 ##'
 ##' Y-dependent effects of selected predictors can also be included in the model by the user providing the `yde` and `ytrans` arguments. For a logit link this implements the constrained partial proportional odds model of Peterson and Harrell (1990). For a log-log link this represents time-dependent covariate effects in a Cox proportional hazards model when Y=time.
 ##'
+##' The primary source of examples for `borm()`, including y-dependent effects and priors on them through `npcontrast`, is <https://hbiostat.org/R/examples/blrm/borms.html>.  The methodology for y-dependent effects is described in Harrell (2026); see References.
+##'
 ##' The Stan code internally uses a Dirichlet prior on the multinomial (category) probabilities at the predictor means, inducing a prior for the intercepts, exactly as [blrm()]'s own default (`iprior=0`) does -- `borm()` does not offer `blrm()`'s other two intercept-prior choices, since simulations showed they slow sampling badly once the number of distinct Y values is large, the regime `borm()` is specifically meant for.  Likewise, no data-dependent conditionals appear in the Stan code at all: censoring is handled entirely through subscripts precomputed once in R by [rms::ormIdx()] (the same routine [rms::orm.fit()] uses), not through per-observation branching in Stan.
 ##'
 ##' Design matrix columns are centered and QR-orthogonalized (via `rmsb`'s internal `selectedQr()`, the identical mechanism [blrm()] uses) before being handed to the Stan code, so that highly collinear columns do not hinder posterior sampling; **this transformation is done entirely in R, not in the Stan code**, which receives and fits `beta` on the already-transformed scale and knows nothing of the original covariate scale. Parameters are transformed back to the original data scale before being returned. Stan diagnostic output (e.g. from [stanDx()] or [stanGet()]) will show intercepts and coefficients on the centered/QR-transformed scale; everything `borm()` itself returns and prints is on the original, uncentered scale.
 ##'
-##' As with [blrm()], priors on regression coefficients (`beta`) are specified through contrasts, via `pcontrast`, rather than directly; see [blrm()]'s own documentation for the full `pcontrast` syntax, which `borm()` reuses unchanged (contrasts on `beta` alone). `tau` (the `yde` coefficient matrix, present only when `yde`/`ytrans` are given) gets a single default prior, `normal(0, tausd)` independently on every entry, which `npcontrast` can override/augment for specific contrasts -- but unlike `blrm()`'s own `npcontrast` (which can only reference `tau`), `borm()`'s `npcontrast` can reference `beta`, `tau`, or both in the same contrast, since a Y-dependent effect is a combination of the two (`beta_j + Z_j . tau . ytransmat[y,]`, the effect of predictor `j` at Y value `y`). Each named predictor-setting list in `npcontrast` may include `ycut`, the Y value at which to evaluate that setting's `tau` contribution (see `pcontrast`'s own documentation for the general named-setting-list/`contrast=expression()` syntax, which is otherwise identical); a setting with no `ycut` contributes a pure-`beta` row, letting simple contrasts reduce to exactly the pure-`beta` or pure-`tau` case with no special syntax -- e.g. two settings sharing the same covariate values but different `ycut` have their `beta` parts cancel exactly in a difference, giving a contrast purely on the Y-dependent effect.
+##' As with [blrm()], priors on regression coefficients (`beta`) are specified through contrasts, via `pcontrast`, rather than directly; see [blrm()]'s own documentation for the full `pcontrast` syntax, which `borm()` reuses unchanged (contrasts on `beta` alone). `tau` (the `yde` coefficient matrix, present only when `yde`/`ytrans` are given) has no prior by default (`tausd=Inf`), just as `beta` has none when `pcontrast` is not given; a finite `tausd` gives `normal(0, tausd)` independently on every entry, and giving `npcontrast` makes `borm()` ignore `tausd` altogether, so that `npcontrast` is then the only source of priors on `tau` (entries of `tau` not involved in any contrast then have flat, improper priors). Unlike `blrm()`'s own `npcontrast` (which can only reference `tau`), `borm()`'s `npcontrast` can reference `beta`, `tau`, or both in the same contrast, since a Y-dependent effect is a combination of the two (`beta_j + Z_j . tau . ytransmat[y,]`, the effect of predictor `j` at Y value `y`). Each named predictor-setting list in `npcontrast` may include `ycut`, the Y value at which to evaluate that setting's `tau` contribution (see `pcontrast`'s own documentation for the general named-setting-list/`contrast=expression()` syntax, which is otherwise identical); a setting with no `ycut` contributes a pure-`beta` row, letting simple contrasts reduce to exactly the pure-`beta` or pure-`tau` case with no special syntax -- e.g. two settings sharing the same covariate values but different `ycut` have their `beta` parts cancel exactly in a difference, giving a contrast purely on the Y-dependent effect.
 ##'
 ##' `borm()` implements a single-level hierarchical random intercept for repeated-measures/clustered data via `cluster()` in the model formula, exactly as [blrm()] does, and additionally implements the dual-sigma `mix_re` extension to that random intercept (from `orm.rfit()`, `rms`'s internal, undocumented random-intercept fitter) via a `mix_re()` term in the formula (used together with `cluster()`), exactly as [rms::orm()] does -- see [rms::orm.fit()]'s own documentation, under `mre`, for the full statistical description of this extension. `mix_re` is not a `borm()` argument; it is extracted from the formula the same way `cluster` is.
 ##'
@@ -26,13 +28,13 @@
 ##' @param subset a logical vector or integer subscript vector specifying which subset of data should be used
 ##' @param na.action default is `na.delete` to remove missings and report on them
 ##' @param family a character value specifying the distribution family, corresponding to logistic (the default), probit, loglog (`exp(-exp(-x))`; extreme value type I/Gumbel maximum), cloglog (`1-exp(-exp(x))`; Gumbel minimum), and cauchit (Cauchy) link functions for `Prob[Y >= y | X]`, matching [rms::orm()]'s own `family` argument exactly
-##' @param tausd the prior SD for a `normal(0, tausd)` prior placed independently on every entry of `tau`, the `yde` coefficient matrix (one row per `yde` predictor, one column per `ytrans` column); ignored when `yde`/`ytrans` are not given. Specified on a RAW, interpretable, dataset-invariant basis -- one unit of a `yde` predictor, one SD of `ytrans(y)` over the observed Y values -- not on the internal (QR-rotated, further-scaled) basis `tau` is actually sampled on; `borm()` converts it internally. This matters because the OLD convention (applying `tausd` directly as the internal SD) was not portable across datasets: the same number implied a very different effective prior depending on `y`'s own raw units, confirmed directly by comparing datasets with `y` on scales differing by 100-fold. The default, 10, is a round, moderate choice on this new basis, clear of the (robustly confirmed) region below about 1 where `tau` gets visibly shrunk toward 0 -- it is NOT the result of tuning against NUTS sampling efficiency (leapfrog/treedepth counts): those were found, on closer inspection, to be chaotically sensitive to `tausd` at a resolution far finer than any such tuning could resolve (confirmed directly: a 0.001% change in `tausd` swung total leapfrog steps between roughly 200,000 and 350,000, reproducibly), so no specific number can honestly be presented as minimizing them. For `qyde=1` (every case validated here) the raw-to-internal conversion is exact; for more than one `yde` predictor it uses a reasonable but not independently validated generalization (see the code comment at its computation).
+##' @param tausd the prior SD for a `normal(0, tausd)` prior placed independently on every entry of `tau`, the `yde` coefficient matrix (one row per `yde` predictor, one column per `ytrans` column). The default, `Inf`, means no prior on `tau`: a flat, improper prior, so the data must make the posterior proper, which is not guaranteed in sparse designs (e.g., when a predictor setting has no observations at some Y value). `tausd` is ignored when `yde`/`ytrans` are not given and also when `npcontrast` is given, in which case `npcontrast` is the only source of priors on `tau`. A finite `tausd` is specified on a RAW, interpretable, dataset-invariant basis -- one unit of a `yde` predictor, one SD of `ytrans(y)` over the observed Y values -- not on the internal (QR-rotated, further-scaled) basis `tau` is actually sampled on; `borm()` converts it internally. This matters because the OLD convention (applying `tausd` directly as the internal SD) was not portable across datasets: the same number implied a very different effective prior depending on `y`'s own raw units, confirmed directly by comparing datasets with `y` on scales differing by 100-fold. A finite value such as 10 (the former default) is a round, moderate choice on this new basis, clear of the (robustly confirmed) region below about 1 where `tau` gets visibly shrunk toward 0 -- it is NOT the result of tuning against NUTS sampling efficiency (leapfrog/treedepth counts): those were found, on closer inspection, to be chaotically sensitive to `tausd` at a resolution far finer than any such tuning could resolve (confirmed directly: a 0.001% change in `tausd` swung total leapfrog steps between roughly 200,000 and 350,000, reproducibly), so no specific number can honestly be presented as minimizing them. For `qyde=1` (every case validated here) the raw-to-internal conversion is exact; for more than one `yde` predictor it uses a reasonable but not independently validated generalization (see the code comment at its computation).
 ##' @param conc the Dirichlet distribution concentration parameter for the prior distribution of cell probabilities at covariate means, with the same default as [blrm()]'s own `conc` argument: the reciprocal of 0.8 + 0.35 max(k, 3) where k is the number of Y categories. For optimizing, the concentration parameter is always 1.0, to obtain results close to the MLE for providing the posterior mode.
 ##' @param psigma defaults to 1 for a half-t distribution with 4 d.f., location parameter `rsdmean` and scale parameter `rsdsd`, for the random-intercept SD (or, when `mix_re` is used, for `sigma1`). Set `psigma=2` to use the exponential distribution instead.
 ##' @param rsdmean the assumed mean of the prior distribution of the random-intercept SD (or of `sigma1` when `mix_re` is used). When `psigma=2` this is the mean of an exponential distribution and defaults to 1. When `psigma=1` this is the mean of the half-t distribution and defaults to zero.
 ##' @param rsdsd applies only to `psigma=1` and is the scale parameter for the half-t distribution for the random-intercept SD (or `sigma1`), defaulting to 1. When `mix_re` is used, `rsdsd` is also reused, regardless of `psigma`, as the scale of a `normal(0, rsdsd)` prior for `sigma2` (which, unlike `sigma1`, may be negative) -- a reasonable default rather than something `orm.rfit()` (rms internal) itself specifies, since that function is a pure MLE with no prior on `sigma2` at all.
-##' @param pcontrast a list specifying contrasts that are to be given Gaussian prior distributions, with exactly the syntax and semantics of [blrm()]'s own `pcontrast` argument; see its documentation for full details and examples.
-##' @param npcontrast a list specifying contrasts on `tau` (the `yde` coefficient matrix), `beta`, or both, to be given Gaussian prior distributions, with the same named-predictor-setting-list/`contrast=expression()` syntax as `pcontrast` (see [blrm()]'s own `pcontrast` documentation), plus an optional `ycut` -- a single Y value applied to every named setting, or a named vector/list giving a different Y value per named setting -- specifying the Y value at which each setting's `tau` contribution is evaluated; a setting with no `ycut` contributes a pure-`beta` row. Requires `yde`/`ytrans` to be given; it is an error to supply `npcontrast` otherwise.
+##' @param pcontrast a list specifying contrasts that are to be given Gaussian prior distributions, with exactly the syntax and semantics of [blrm()]'s own `pcontrast` argument; see its documentation for full details and examples. Unlike in `blrm()`, `borm()` requires the list to contain `sd`; omitting it is an error (omit `pcontrast` for a flat prior).
+##' @param npcontrast a list specifying contrasts on `tau` (the `yde` coefficient matrix), `beta`, or both, to be given Gaussian prior distributions, with the same named-predictor-setting-list/`contrast=expression()` syntax as `pcontrast` (see [blrm()]'s own `pcontrast` documentation), plus an optional `ycut` -- a single Y value applied to every named setting, or a named vector/list giving a different Y value per named setting -- specifying the Y value at which each setting's `tau` contribution is evaluated; a setting with no `ycut` contributes a pure-`beta` row. `ycut` is an element of the `npcontrast` list itself, alongside `sd` and `contrast`; putting `ycut` inside an individual setting is an error. A `ycut` vector or list with more than one element should be named with the names of the settings. If it is unnamed, its first element is used for every setting, with no error or warning; if it is named, a setting whose name is not in it contributes a pure-`beta` row. With `ycut`, a single setting is the effect of its predictors at that Y value, `beta` plus `tau` times `ytrans(ycut)`. To put a prior on the Y-dependent part alone, use two settings with identical covariate values and different `ycut` so that the `beta` parts cancel, e.g. `list(sd=0.5, c1=list(x=1), c2=list(x=1), contrast=expression(c1 - c2), ycut=c(c1=2, c2=0))`. Unlike [blrm()]'s `npcontrast`, which only reaches the non-proportional-odds part, a setting without `ycut` here constrains `beta`, not `tau`. `sd` is required in `npcontrast` (as in `pcontrast`); omitting it is an error, since a contrast list exists only to put a prior on the contrast, and a flat prior is obtained by omitting the argument. When `npcontrast` is given, `tausd` is ignored, so the contrasts are the only priors on `tau`, and entries of `tau` that appear in no contrast have flat, improper priors. To check that a prior acts as intended, temporarily set `sd` very small and confirm that the targeted coefficient is shrunk to about zero. Requires `yde`/`ytrans` to be given; it is an error to supply `npcontrast` otherwise.
 ##' @param backend set to `cmdstan` to use `cmdstan` through the R `cmdstanr` package, or to `stanli` to use the `stanli` package, instead of the default `rstan`. You can also specify this with a global option `rmsb.backend`.
 ##' @param iter number of posterior samples per chain for [rstan::sampling()] to run, counting warmups
 ##' @param warmup number of warmup iterations to discard. Default is `iter`/2.
@@ -54,7 +56,11 @@
 ##' @param cores_loo number of cores for [loo::loo()]'s own internal Pareto-smoothing computation (passed as its `cores` argument, for both backends). Defaults to `1`, not to the number of cores `options('mc.cores')` may be set to for other purposes (e.g. parallelizing chains), because `loo()` tries to fork the R session whenever `cores > 1`, and forking is unavailable in some environments -- e.g. the Positron IDE -- causing `loo()` to fail with an uninformative "loo failed" warning until that error is actually surfaced. Increase this only when you know forking is safe in your environment.
 ##' @param ... passed to [rstan::optimizing()] or the `cmdstanr` optimizing function. For `backend='stanli'` only `iter` and `seed` are passed to `stanli::optimize_model()`; other arguments are ignored with a warning. `sampling.args` is usually used instead.
 ##' @return an `rms` fit object of class `borm`, `rmsb`, `rms`, closely paralleling [blrm()]'s own return value (see its documentation); also contains `rstan`, `cmdstanr`, or `stanli` sampling results under the name `rstan`.
+##' @references
+##' Harrell FE (2026). Extending Ordinal Regression with Y-Dependent Effects. *Statistical Thinking*. <https://doi.org/10.59350/x5a0t-dh905>
 ##' @examples
+##' # The primary source of examples for borm() is
+##' # https://hbiostat.org/R/examples/blrm/borms.html
 ##' \dontrun{
 ##'   getHdata(titanic3)
 ##'   dd <- datadist(titanic3); options(datadist='dd')
@@ -107,7 +113,7 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
                  family = c("logistic", "probit", "loglog", "cloglog", "cauchit"),
                  conc = 1. / (0.8 + 0.35 * max(k, 3)),
                  psigma = 1, rsdmean = if (psigma == 1) 0 else 1,
-                 rsdsd = 1, tausd = 10, pcontrast = NULL, npcontrast = NULL,
+                 rsdsd = 1, tausd = Inf, pcontrast = NULL, npcontrast = NULL,
                  backend = c("rstan", "cmdstan", "stanli"),
                  iter = 2000, warmup = iter / 2, chains = 4, refresh = 0,
                  progress = if (refresh > 0) "stan-progress.txt" else "",
@@ -130,6 +136,18 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
     stop("ytrans must be a function or 'all'")
   if (length(npcontrast) && !length(yde)) {
     stop("npcontrast requires yde/ytrans to be given (it specifies contrasts on tau)")
+  }
+  # Claude Sonnet 5.5 High 2026-12-25          3 lines
+  # tausd: a single positive number, or Inf (the default) for no prior on tau
+  if (!is.numeric(tausd) || length(tausd) != 1L || is.na(tausd) || tausd <= 0)
+    stop("tausd must be a single positive number, or Inf for no prior on tau")
+  # Claude Sonnet 5.5 High 2026-12-25          6 lines
+  # A contrast list exists only to put a prior on the contrast, so it must
+  # give sd; without it the prior would be flat and the list pointless.
+  for (nm in c("pcontrast", "npcontrast")) {
+    pc <- get(nm)
+    if (length(pc) && !length(pc$sd))
+      stop(nm, " must include sd: a contrast list is only used to put a prior on it; omit ", nm, " for a flat prior")
   }
   backend <- if (missing(backend)) {
     getOption("rmsb.backend", "rstan")
@@ -460,7 +478,7 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
     # raw/portable-units argument above is independent of that claim
     # and remains correct; only the idea that a specific default value
     # was empirically optimized against sampling efficiency is
-    # withdrawn -- tausd's default (below) is a reasonable, round
+    # withdrawn -- a finite tausd such as the former default of 10 is a reasonable, round
     # choice on this new basis, not a tuned one.
     # For qyde==1 (every case actually tested), sqrt(rowSums(Rinv^2))
     # reduces exactly to |Rinv|. For qyde>1, Rinv's rows mix predictors
@@ -502,13 +520,20 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
   y20[is.infinite(b)] <- kalpha + 1L
   idx <- rms::ormIdx(y0, y20, k = kalpha)
 
+  # Claude Sonnet 5.5 High 2026-12-25          1 line
+  # tauprior=1: normal(0, tausd) on every tau entry. 0: no prior on tau from
+  # borm itself, i.e. tausd=Inf (the default), or npcontrast given, in which
+  # case tausd is ignored and npcontrast is the only source of priors on tau.
+  tauprior <- as.integer(qyde > 0 && is.finite(tausd) && !length(npcontrast))
+
   link <- match(family, c("logistic", "probit", "loglog", "cloglog", "cauchit"))
 
   d <- list(
     X = Xs, N = n, p = p, k = k, link = link,
     q = qyde, m = myde,
     Z = if (qyde > 0) Zs else matrix(0., n, 0),
-    ytransmat = ytransmat4stan, tausd = tausd,
+    ytransmat = ytransmat4stan, tausd = if (tauprior == 1L) tausd else 1,
+    tauprior = tauprior,
     ia = idx$ia, ia2 = idx$ia2, sgn = idx$sgn,
     conc = conc,
     cn = 0L, C = array(0., c(0, p)), cmus = array(numeric(0)), csds = array(numeric(0)),
