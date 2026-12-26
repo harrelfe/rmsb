@@ -850,10 +850,15 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
   if (progress != "") sink()
 
   draws <- switch(backend,
-    # Claude Opus 5.5 High 2026-12-12          2 lines
-    # stanli:: prefix needed: attaching posterior masks stanli's as_draws_array
+    # Claude Sonnet 5 2026-12-26          2 lines
+    # stanli >= 0.44.1 no longer exports as_draws_array as its own
+    # top-level function -- only as a registered S3 method
+    # (as_draws_array.stanli_fit) for posterior::as_draws_array's generic
+    # -- confirmed directly via getNamespaceExports("stanli") and the
+    # NAMESPACE's S3method registrations. Calling the generic dispatches
+    # to it correctly.
     cmdstan = , stanli = {
-      draws <- if (backend == "stanli") stanli::as_draws_array(g) else g$draws()
+      draws <- if (backend == "stanli") posterior::as_draws_array(g) else g$draws()
       nam <- dimnames(draws)[[3]]
       regx <- paste(paste0("^", incpars, "\\["), collapse = "|")
       nam <- nam[grep(regx, nam)]
@@ -1014,9 +1019,12 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
         cmdstan = print(bayesplot::mcmc_pairs(g$draws(c(al[1], be, clparm)),
           np = bayesplot::nuts_params(g)
         )),
-        # Claude Opus 5.5 High 2026-12-12          3 lines
+        # Claude Sonnet 5 2026-12-26          3 lines
+        # stanli::as_draws_array no longer exists as of stanli >= 0.44.1
+        # (see the draws <- switch(backend, ...) block above) -- use the
+        # posterior:: generic, which dispatches to it via S3.
         stanli = print(bayesplot::mcmc_pairs(
-          posterior::subset_draws(stanli::as_draws_array(g), variable = c(al[1], be, clparm)),
+          posterior::subset_draws(posterior::as_draws_array(g), variable = c(al[1], be, clparm)),
           np = bayesplot::nuts_params(g)))
       ),
       error = function(...) list(fail = TRUE)

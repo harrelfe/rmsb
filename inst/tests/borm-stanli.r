@@ -44,7 +44,10 @@ chk(fs$backend == "stanli" && inherits(fs$rstan, "stanli_fit"), "fit records bac
 cat("max |mode difference|, stanli vs rstan:", signif(max(abs(fs$param["mode", ] - fr$param["mode", ])), 3), "\n")
 chk(max(abs(fs$param["mode", ] - fr$param["mode", ])) < 5e-3,
     "posterior modes agree with rstan (< 5e-3)")
-v <- posterior::variables(stanli::as_draws_array(fs$rstan))
+# Claude Sonnet 5 2026-12-26
+# stanli::as_draws_array no longer exists as of stanli >= 0.44.1; use the
+# posterior:: generic, which dispatches to it via S3 (see borm.r).
+v <- posterior::variables(posterior::as_draws_array(fs$rstan))
 chk(all(sub("\\[.*", "", v) %in% c("alpha", "beta", "tau", "log_lik", "lp__")),
     "stanli keeps only the parameters borm uses (pars=)")
 z <- function(f1, f2) {

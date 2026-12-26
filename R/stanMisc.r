@@ -261,8 +261,12 @@ stanliDiagnostics <- function(g, vsum) {
       num_divergent     = g$report$n_divergent,
       num_max_treedepth = g$report$n_max_treedepth,
       ebfmi = apply(energy, 2, function(x) (sum(diff(x)^2) / length(x)) / stats::var(x))),
+    # Claude Sonnet 5 2026-12-26          1 line
+    # stanli::as_draws_array no longer exists as of stanli >= 0.44.1 (see
+    # borm.r's draws <- switch(backend, ...) block); use the posterior::
+    # generic, which dispatches to it via S3.
     summary = as.data.frame(posterior::summarise_draws(
-      posterior::subset_draws(stanli::as_draws_array(g), variable = vsum)))
+      posterior::subset_draws(posterior::as_draws_array(g), variable = vsum)))
   )
 }
 
