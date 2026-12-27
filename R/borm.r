@@ -298,7 +298,22 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
     qyde <- ncol(Z)
   }
 
-  wqrX <- selectedQr(X, center = TRUE)
+  # Claude Sonnet 5.6 High 2026-12-27          13 lines
+  # Ocens2ord sets y to NA (with y2 = Inf) for observations whose censoring
+  # interval includes every Y level, e.g. right-censored before the first
+  # uncensored value.  They carry no information, so Stan receives only the
+  # other rows (use).  All rows are kept in the fit object
+  omit <- if (is.matrix(Y)) is.na(Y[, 1]) & is.infinite(Y[, 2]) else logical(NROW(Y))
+  n_omitted_censored <- sum(omit)
+  use <- !omit
+  if (n_omitted_censored) {
+    warning(n_omitted_censored, " of ", length(omit), " observations were omitted from the likelihood ",
+      "because their censoring intervals include every Y level, e.g. they are right-censored ",
+      "before the first uncensored value, and so carry no information")
+  }
+
+  # Claude Sonnet 5.6 High 2026-12-27          1 line
+  wqrX <- selectedQr(if (n_omitted_censored) X[use, , drop = FALSE] else X, center = TRUE)
   Xs <- trimit(wqrX$X)
   xbar <- wqrX$xbar
   xqrsd <- apply(Xs, 2, sd)
@@ -306,7 +321,8 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
 
   zbar <- NULL
   if (qyde > 0) {
-    wqrZ <- selectedQr(Z, center = TRUE)
+    # Claude Sonnet 5.6 High 2026-12-27          1 line
+    wqrZ <- selectedQr(if (n_omitted_censored) Z[use, , drop = FALSE] else Z, center = TRUE)
     Zs <- trimit(wqrZ$X)
     zbar <- wqrZ$xbar
     wqrZ$X <- NULL
@@ -446,7 +462,8 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
     }
     myde <- ncol(ytransmat)
     if (myde == 0) stop("ytrans must return at least one column")
-    yv <- ytrans(ylev[Y[, 1]])
+    # Claude Sonnet 5.6 High 2026-12-27          1 line
+    yv <- ytrans(ylev[Y[use, 1]])
     # Claude Opus 5.5 2026-12-13          1 line
     oldClass(yv) <- NULL   # e.g. pol()'s class 'rms' keeps [ from dropping dims
     if (!is.matrix(yv)) yv <- matrix(yv, ncol = 1)
@@ -518,8 +535,9 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
   # categories k, which here means the number of DISTINCT Y VALUES,
   # i.e. nrp + 1).
   kalpha <- k - 1L
-  a <- Y[, 1]
-  b <- Y[, 2]
+  # Claude Sonnet 5.6 High 2026-12-27          2 lines
+  a <- Y[use, 1]
+  b <- Y[use, 2]
   y0 <- a - 1L
   y20 <- b - 1L
   y0[is.infinite(a)] <- -1L
@@ -535,9 +553,9 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
   link <- match(family, c("logistic", "probit", "loglog", "cloglog", "cauchit"))
 
   d <- list(
-    X = Xs, N = n, p = p, k = k, link = link,
+    X = Xs, N = sum(use), p = p, k = k, link = link,
     q = qyde, m = myde,
-    Z = if (qyde > 0) Zs else matrix(0., n, 0),
+    Z = if (qyde > 0) Zs else matrix(0., sum(use), 0),
     ytransmat = ytransmat4stan, tausd = if (tauprior == 1L) tausd else 1,
     tauprior = tauprior,
     ia = idx$ia, ia2 = idx$ia2, sgn = idx$sgn,
@@ -565,9 +583,11 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
     cl <- as.integer(as.factor(cluster))
     Nc <- max(cl, na.rm = TRUE)
     d$Nc <- Nc
-    d$cluster <- cl
+    # Claude Sonnet 5.6 High 2026-12-27          1 line
+    d$cluster <- cl[use]
     d$use_mre <- as.integer(use_mre)
-    d$mre <- if (use_mre) as.double(mix_re) else numeric(0)
+    # Claude Sonnet 5.6 High 2026-12-27          1 line
+    d$mre <- if (use_mre) as.double(mix_re[use]) else numeric(0)
     method <- "sampling"
   } else {
     Nc <- d$Nc <- 0L
@@ -577,7 +597,8 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
     d$mre <- numeric()
   }
 
-  if (any(is.na(Xs)) | any(is.na(Y))) stop("program logic error")
+  # Claude Sonnet 5.6 High 2026-12-27          1 line
+  if (any(is.na(Xs)) | any(is.na(Y[use, ]))) stop("program logic error")
 
   fitter <- "ormcon"
   if (standata) {
@@ -607,6 +628,12 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
   # Claude Opus 5.5 High 2026-12-12          1 line
   # Include the backend so a cached fit is reused only for the same backend
   hashobj <- c(hashobj, list(backend = backend))
+  # Claude Sonnet 5.6 High 2026-12-27          5 lines
+  # d is the data Stan receives.  The fit object also holds any omitted rows,
+  # so include them too: a change in them must not return an outdated cached fit
+  if (n_omitted_censored) {
+    hashobj <- c(hashobj, list(omitted = list(which(omit), X[omit, ], if (length(Z)) Z[omit, ], cluster[omit])))
+  }
   datahash <- digest::digest(hashobj)
   if (length(prevhash) && prevhash == datahash) {
     # Claude Sonnet 5 2026-11-21          2 lines
@@ -1049,6 +1076,8 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
       psigma = psigma, rsdmean = rsdmean, rsdsd = rsdsd,
       xqrsd = xqrsd,
       N = n, Ncens1 = Ncens1, Ncens2 = Ncens2, p = p,
+      # Claude Sonnet 5.6 High 2026-12-27          1 line
+      n_omitted_censored = n_omitted_censored,
       alphas = al, betas = be,
       xbar = xbar,
       # Claude Sonnet 5 2026-11-21          1 line
@@ -1966,7 +1995,9 @@ bormStats <- function(fit, ns = 400, prob = 0.95, pl = FALSE,
     lp <- cbind(1, X) %*% t(beta)
     if (qyde > 0) lp <- lp + Z %*% etau[i, ]
     prb <- cumprob(lp)
-    d <- if (anycens && leftint) NA_real_ else dxy(lp[is], Sy[is])
+    # Claude Sonnet 5.6 High 2026-12-27          2 lines
+    ok <- is[!is.na(yv[is])]   # yv is NA for omitted censored rows
+    d <- if (anycens && leftint) NA_real_ else dxy(lp[ok], Sy[ok])
     C <- if (is.na(d)) NA_real_ else (d + 1.) / 2.
     rho <- if (anycens) {
       NA_real_

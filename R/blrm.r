@@ -263,14 +263,30 @@ blrm <- function(formula, ppo = NULL, cppo = NULL,
     x
   }
 
-  wqrX <- selectedQr(X, center = TRUE)
+  # Claude Sonnet 5.6 High 2026-12-27          13 lines
+  # Ocens2ord sets y to NA (with y2 = Inf) for observations whose censoring
+  # interval includes every Y level, e.g. right-censored before the first
+  # uncensored value.  They carry no information, so Stan receives only the
+  # other rows (use).  All rows are kept in the fit object
+  omit <- if (is.matrix(Y)) is.na(Y[, 1]) & is.infinite(Y[, 2]) else logical(NROW(Y))
+  n_omitted_censored <- sum(omit)
+  use <- !omit
+  if (n_omitted_censored) {
+    warning(n_omitted_censored, " of ", length(omit), " observations were omitted from the likelihood ",
+      "because their censoring intervals include every Y level, e.g. they are right-censored ",
+      "before the first uncensored value, and so carry no information")
+  }
+
+  # Claude Sonnet 5.6 High 2026-12-27          1 line
+  wqrX <- selectedQr(if (n_omitted_censored) X[use, , drop = FALSE] else X, center = TRUE)
   Xs <- trimit(wqrX$X)
   xbar <- wqrX$xbar
   xqrsd <- apply(Xs, 2, sd)
   wqrX$X <- NULL
 
   if (length(ppo)) {
-    wqrZ <- selectedQr(Z, center = TRUE)
+    # Claude Sonnet 5.6 High 2026-12-27          1 line
+    wqrZ <- selectedQr(if (n_omitted_censored) Z[use, , drop = FALSE] else Z, center = TRUE)
     Zs <- trimit(wqrZ$X)
     zbar <- wqrZ$xbar
     wqrZ$X <- NULL
@@ -328,8 +344,9 @@ blrm <- function(formula, ppo = NULL, cppo = NULL,
   # without-cppo branch above already collapsed it to a plain vector.
   kalpha <- k - 1L
   if (is.matrix(Y)) {
-    a   <- Y[, 1]
-    b   <- Y[, 2]
+    # Claude Sonnet 5.6 High 2026-12-27          2 lines
+    a   <- Y[use, 1]
+    b   <- Y[use, 2]
     y0  <- a - 1L
     y20 <- b - 1L
     y0 [is.infinite(a)] <- -1L
@@ -343,13 +360,13 @@ blrm <- function(formula, ppo = NULL, cppo = NULL,
     list(
       X = Xs,
       ia = idx$ia, ia2 = idx$ia2, sgn = idx$sgn,
-      N = n, p = p, k = k, conc = conc
+      N = sum(use), p = p, k = k, conc = conc
     )
   } else {
     list(
       X = Xs,
       ia = idx$ia, ia2 = idx$ia2, sgn = idx$sgn,
-      N = n, p = p, k = k, iprior = iprior, ascale = ascale
+      N = sum(use), p = p, k = k, iprior = iprior, ascale = ascale
     )
   }
 
@@ -381,7 +398,8 @@ blrm <- function(formula, ppo = NULL, cppo = NULL,
       Cppo <- function(y, fun, center, scale) (fun(y) - center) / scale
       formals(Cppo)$fun <- cppo
       ## Evaluate function on original scale
-      cppoy <- cppo(ylev[Y[, 1]])
+      # Claude Sonnet 5.6 High 2026-12-27          1 line
+      cppoy <- cppo(ylev[Y[use, 1]])
       formals(Cppo)$center <- mean(cppoy)
       formals(Cppo)$scale <- sd(cppoy)
       cppo <- Cppo
@@ -405,7 +423,8 @@ blrm <- function(formula, ppo = NULL, cppo = NULL,
     cl <- as.integer(as.factor(cluster))
     Nc <- max(cl, na.rm = TRUE)
     d$Nc <- Nc
-    d$cluster <- cl
+    # Claude Sonnet 5.6 High 2026-12-27          1 line
+    d$cluster <- cl[use]
     method <- "sampling"
   } else {
     Nc <- d$Nc <- 0L
@@ -413,7 +432,8 @@ blrm <- function(formula, ppo = NULL, cppo = NULL,
     d$cluster <- integer()
   }
 
-  d$Z <- if (pppo) Zs else matrix(0., nrow = n, ncol = 0)
+  # Claude Sonnet 5.6 High 2026-12-27          1 line
+  d$Z <- if (pppo) Zs else matrix(0., nrow = sum(use), ncol = 0)
   d$q <- pppo
 
 
@@ -422,7 +442,9 @@ blrm <- function(formula, ppo = NULL, cppo = NULL,
   d$C <- array(0., c(0, p))
   d$C2 <- array(0., c(0, pppo))
 
-  if (any(is.na(Xs)) | any(is.na(Y))) stop("program logic error")
+  # Claude Sonnet 5.6 High 2026-12-27          2 lines
+  if (any(is.na(Xs)) | any(is.na(if (is.matrix(Y)) Y[use, ] else Y)))
+    stop("program logic error")
 
   unconstrainedppo <- pppo > 0 && length(cppo) == 0
   if (unconstrainedppo) {
@@ -460,6 +482,12 @@ blrm <- function(formula, ppo = NULL, cppo = NULL,
     d, pcontrast, npcontrast, inito, inits, iter, warmup, chains, loo, ppairs, method,
     stancode, sampling.args, ...
   )
+  # Claude Sonnet 5.6 High 2026-12-27          5 lines
+  # d is the data Stan receives.  The fit object also holds any omitted rows,
+  # so include them too: a change in them must not return an outdated cached fit
+  if (n_omitted_censored) {
+    hashobj <- c(hashobj, list(omitted = list(which(omit), X[omit, ], if (length(Z)) Z[omit, ], cluster[omit])))
+  }
   datahash <- digest::digest(hashobj)
   if (length(prevhash) && prevhash == datahash) {
     return(prevfit)
@@ -873,6 +901,8 @@ blrm <- function(formula, ppo = NULL, cppo = NULL,
       psigma = psigma, rsdmean = rsdmean, rsdsd = rsdsd, iprior = iprior,
       xqrsd = xqrsd,
       N = n, Ncens1 = Ncens1, Ncens2 = Ncens2, p = p,
+      # Claude Sonnet 5.6 High 2026-12-27          1 line
+      n_omitted_censored = n_omitted_censored,
       alphas = al, betas = be, taus = ta, tauInfo = tauInfo,
       xbar = xbar, zbar = zbar, Design = atr, zDesign = zatr,
       scale.pred = c("log odds", "Odds Ratio"),
@@ -963,7 +993,8 @@ blrmStats <- function(fit, ns = 400, prob = 0.95, pl = FALSE,
     stop("must have specified x=TRUE, y=TRUE to blrm")
   }
   if (is.matrix(y)) {
-    if (any(y[, 1] != y[, 2])) warning("some observations are censored but only left endpoint used in summary statistics")
+    # Claude Sonnet 5.6 High 2026-12-27          1 line
+    if (any(y[, 1] != y[, 2], na.rm = TRUE)) warning("some observations are censored but only left endpoint used in summary statistics")
     y <- y[, 1]
   }
   y <- as.integer(y) - 1
@@ -1013,7 +1044,9 @@ blrmStats <- function(fit, ns = 400, prob = 0.95, pl = FALSE,
       lp <- lp + Z %*% t(tau)
     }
     prb <- plogis(lp)
-    d <- dxy(lp[is], y[is])
+    # Claude Sonnet 5.6 High 2026-12-27          2 lines
+    ok <- is[!is.na(y[is])]   # y is NA for omitted censored rows
+    d <- dxy(lp[ok], y[ok])
     C <- (d + 1.) / 2.
     st <- c(
       d, C, GiniMd(lp), GiniMd(prb),
