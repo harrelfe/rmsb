@@ -187,6 +187,9 @@ blrm <- function(formula, ppo = NULL, cppo = NULL,
   clustername <- attr(X, "clustername")
 
   atrx <- attributes(X)
+  # Claude Sonnet 5.6 High 2026-12-27          3 lines
+  # offset() is not in the Stan likelihood; stop rather than silently drop it
+  if (length(atrx$offset)) stop("blrm() does not support offset() terms")
   sformula <- atrx$sformula
   nact <- atrx$na.action
   Terms <- atrx$terms
@@ -223,8 +226,6 @@ blrm <- function(formula, ppo = NULL, cppo = NULL,
     if (length(ay$Ncens2)) Ncens2 <- ay$Ncens2
   }
 
-  offs <- atrx$offset
-  if (!length(offs)) offs <- 0
   X <- model.matrix(Terms, X)
   alt <- attr(mmcolnames, "alt")
   if (!all(mmcolnames %in% colnames(X)) && length(alt)) mmcolnames <- alt
@@ -238,6 +239,8 @@ blrm <- function(formula, ppo = NULL, cppo = NULL,
     Z <- rms::Design(data2, formula = ppo)
 
     zatrx <- attributes(Z)
+    # Claude Sonnet 5.6 High 2026-12-27          1 line
+    if (length(zatrx$offset)) stop("blrm() does not support offset() terms in ppo")
     zsformula <- zatrx$sformula
     zTerms <- zatrx$terms
     attr(zTerms, "formula") <- ppo

@@ -232,6 +232,9 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
   }
 
   atrx <- attributes(X)
+  # Claude Sonnet 5.6 High 2026-12-27          3 lines
+  # offset() is not in the Stan likelihood; stop rather than silently drop it
+  if (length(atrx$offset)) stop("borm() does not support offset() terms")
   sformula <- atrx$sformula
   nact <- atrx$na.action
   Terms <- atrx$terms
@@ -280,6 +283,8 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
   if (length(yde)) {
     Z <- rms::Design(data2, formula = yde)
     zatrx <- attributes(Z)
+    # Claude Sonnet 5.6 High 2026-12-27          1 line
+    if (length(zatrx$offset)) stop("borm() does not support offset() terms in yde")
     zsformula <- zatrx$sformula
     zTerms <- zatrx$terms
     attr(zTerms, "formula") <- yde
