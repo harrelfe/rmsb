@@ -285,11 +285,12 @@ blrm <- function(formula, ppo = NULL, cppo = NULL,
   numy <- ay$freq
   names(numy) <- ylev
 
-  kmid <- if (length(mediany)) {
-    max(1, which(ylev == mediany) - 1L)
-  } else { # get intercept number closest to median Y
-    max(1, which((1L:length(ylev)) == mediany) - 1L)
-  }
+  # Claude Sonnet 5.6 High 2026-12-27          5 lines
+  # Intercept whose Y level is nearest the median, as in rms::orm.fit().  The
+  # median need not equal an observed level.  Factor Y has only midy (codes).
+  kmid <- if (length(mediany)) which.min(abs(ylev - mediany)) - 1L else
+    which.min(abs(seq_along(ylev) - midy)) - 1L
+  kmid <- max(1, kmid)
 
   pppo <- if (length(ppo)) ncol(Z) else 0
   if (length(cppo) && (pppo == 0)) stop("may not specify cppo without ppo")
@@ -908,6 +909,17 @@ blrm <- function(formula, ppo = NULL, cppo = NULL,
   res
 }
 
+# Claude Sonnet 5.6 High 2026-12-27          10 lines
+# Event Y >= level r (levels 0:k) from a stored response (codes 1:(k+1), or a
+# 2-column matrix with -Inf / Inf for censoring); NA if censoring leaves it unknown
+brierEvent <- function(y, r, k) {
+  a  <- if (is.matrix(y)) y[, 1] - 1 else as.integer(y) - 1
+  b  <- if (is.matrix(y)) y[, 2] - 1 else a
+  lo <- ifelse(is.infinite(b), pmin(a + 1, k), pmax(a, 0))
+  hi <- ifelse(is.infinite(b), k, ifelse(is.infinite(a), pmax(b - 1, 0), b))
+  unname(ifelse(lo >= r, 1, ifelse(hi < r, 0, NA)))
+}
+
 ##' Compute Indexes of Predictive Accuracy and Their Uncertainties
 ##'
 ##' For a binary or ordinal logistic regression fit from [blrm()], computes several indexes of predictive accuracy along with highest posterior density intervals for them.  Optionally plots their posterior densities.
@@ -922,7 +934,7 @@ blrm <- function(formula, ppo = NULL, cppo = NULL,
 ##'  \item{"Dxy"}{Somers' Dxy rank correlation between predicted and observed.  The concordance probability (c-index; AUROC in the binary Y case) may be obtained from the relationship Dxy=2(c-0.5).}
 ##'  \item{"g"}{Gini's mean difference: the average absolute difference over all pairs of linear predictor values}
 ##'  \item{"gp"}{Gini's mean difference on the predicted probability scale}
-##'  \item{"B"}{Brier score}
+##'  \item{"B"}{Brier score for Y >= the level of the middle intercept}
 ##'  \item{"EV"}{explained variation}
 ##'  \item{"v"}{variance of linear predictor}
 ##'  \item{"vp"}{variable of estimated probabilities}
@@ -973,6 +985,10 @@ blrmStats <- function(fit, ns = 400, prob = 0.95, pl = FALSE,
   ybin <- length(ylev) == 2
   stats <- matrix(NA, nrow = ns, ncol = 8)
   colnames(stats) <- c("Dxy", "C", "g", "gp", "B", "EV", "v", "vp")
+  # Claude Sonnet 5.6 High 2026-12-27          3 lines
+  # B: Brier score for Y >= the level of the middle intercept; omitted if unknown
+  event <- brierEvent(f$y, kmid, length(ylev) - 1L)
+  if (anyNA(event)) stats <- stats[, colnames(stats) != "B", drop = FALSE]
   dxy <- function(x, y) {
     con <- survival::concordancefit(survival::Surv(y), x)$count
     conc <- con["concordant"]
@@ -1001,7 +1017,8 @@ blrmStats <- function(fit, ns = 400, prob = 0.95, pl = FALSE,
     C <- (d + 1.) / 2.
     st <- c(
       d, C, GiniMd(lp), GiniMd(prb),
-      brier(prb, y > kmid - 1),
+      # Claude Sonnet 5.6 High 2026-12-27          1 line
+      if (!anyNA(event)) brier(prb, event),
       br2(prb), var(lp), var(prb)
     )
     stats[i, ] <- st
@@ -1088,7 +1105,9 @@ print.blrmStats <- function(x, dec = 3, ...) {
   print(round(x$stats, dec))
   cat("\nDxy: 2*(C - 0.5)   C: concordance probability",
     "g: Gini mean |difference| on linear predictor (lp)",
-    "gp: Gini on predicted probability        B: Brier score",
+    # Claude Sonnet 5.6 High 2026-12-27          2 lines
+    paste0("gp: Gini on predicted probability",
+           if ("B" %in% colnames(x$stats)) "        B: Brier score"),
     "EV: explained variation on prob. scale   v: var(lp)   vp: var(prob)\n",
     sep = "\n"
   )

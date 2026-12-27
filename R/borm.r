@@ -498,13 +498,14 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
   }
 
   nrp <- length(ylev) - 1L
-  kmid <- if (nrp == 1) {
-    1L
-  } else if (length(mediany)) {
-    max(1, which(ylev == mediany) - 1L)
-  } else {
-    max(1, which((1L:length(ylev)) == mediany) - 1L)
-  }
+  # Claude Sonnet 5.6 High 2026-12-27          5 lines
+  # Intercept whose Y level is nearest the median, as in rms::orm.fit().  The
+  # median need not equal an observed level.  Factor Y has only midy (codes).
+  kmid <- if (length(mediany)) which.min(abs(ylev - mediany)) - 1L else
+    which.min(abs(seq_along(ylev) - midy)) - 1L
+  kmid <- max(1, kmid)
+  # Claude Sonnet 5.6 High 2026-12-27          1 line
+  if (nrp == 1) kmid <- 1L
 
   ass <- rms::DesignAssign(atr, nrp, Terms)
   zass <- if (qyde > 0) rms::DesignAssign(zatr, 0, zTerms)
@@ -1839,7 +1840,7 @@ bormFmtCI <- function(point, lower, upper, dec = 3) {
 
 ##' Compute Indexes of Predictive Accuracy and Their Uncertainties for `borm()`
 ##'
-##' For an ordinal or binary regression fit from [borm()], computes several indexes of predictive accuracy along with highest posterior density intervals for them, closely paralleling [blrmStats()] (see its documentation for `g`, `gp`, `B`, `EV`, `v`, `vp`), but generalized two ways: the predicted-probability-scale quantities (`gp`, `B`, `EV`, `vp`) use the actual link family's cumulative distribution function (via `rms::probabilityFamilies`) rather than assuming logistic, and `Dxy`/`C` and the additional `rho` (Spearman's rank correlation between the linear predictor and Y) follow [rms::orm()]'s own censoring rules exactly: `rho` is `NA` whenever any censoring is present; `Dxy`/`C` are `NA` only when left- or interval-censoring is present (right-censoring alone is handled via [rms::Ocens2Surv()] and [survival::concordancefit()], the same mechanism [rms::orm.fit()] uses). For a fit that used `yde`/`ytrans`, `x=TRUE` must also have been given to [borm()] (it stores `z`, the `yde` design matrix, alongside `x`), and the linear predictor used throughout is evaluated at the fit's reference intercept's Y level, exactly mirroring [blrmStats()]'s own handling of a `cppo`-weighted `tau` -- there is no single well-defined "the" linear predictor for a Y-dependent-effect model otherwise.
+##' For an ordinal or binary regression fit from [borm()], computes several indexes of predictive accuracy along with highest posterior density intervals for them, closely paralleling [blrmStats()] (see its documentation for `g`, `gp`, `B`, `EV`, `v`, `vp`), but generalized two ways: the predicted-probability-scale quantities (`gp`, `B`, `EV`, `vp`; the Brier score `B` is for Y >= the level of the middle intercept, and is omitted if censoring leaves that event unknown) use the actual link family's cumulative distribution function (via `rms::probabilityFamilies`) rather than assuming logistic, and `Dxy`/`C` and the additional `rho` (Spearman's rank correlation between the linear predictor and Y) follow [rms::orm()]'s own censoring rules exactly: `rho` is `NA` whenever any censoring is present; `Dxy`/`C` are `NA` only when left- or interval-censoring is present (right-censoring alone is handled via [rms::Ocens2Surv()] and [survival::concordancefit()], the same mechanism [rms::orm.fit()] uses). For a fit that used `yde`/`ytrans`, `x=TRUE` must also have been given to [borm()] (it stores `z`, the `yde` design matrix, alongside `x`), and the linear predictor used throughout is evaluated at the fit's reference intercept's Y level, exactly mirroring [blrmStats()]'s own handling of a `cppo`-weighted `tau` -- there is no single well-defined "the" linear predictor for a Y-dependent-effect model otherwise.
 ##' @param fit an object produced by [borm()]
 ##' @param ns number of posterior draws to use in the calculations (default is 400)
 ##' @param prob HPD interval probability (default is 0.95)
@@ -1940,6 +1941,10 @@ bormStats <- function(fit, ns = 400, prob = 0.95, pl = FALSE,
   # cumprob(lp) below is already this fit's P(Y>=median) per draw.
   stats <- matrix(NA, nrow = ns, ncol = 10)
   colnames(stats) <- c("Dxy", "C", "rho", "g", "gp", "B", "EV", "v", "vp", "pdm")
+  # Claude Sonnet 5.6 High 2026-12-27          3 lines
+  # B: Brier score for Y >= the level of the middle intercept; omitted if unknown
+  event <- brierEvent(f$y, kmid, length(ylev) - 1L)
+  if (anyNA(event)) stats <- stats[, colnames(stats) != "B", drop = FALSE]
   dxy <- function(x, Syv) {
     con <- survival::concordancefit(Syv, x)$count
     conc <- con["concordant"]
@@ -1972,7 +1977,8 @@ bormStats <- function(fit, ns = 400, prob = 0.95, pl = FALSE,
     }
     st <- c(
       d, C, rho, GiniMd(lp), GiniMd(prb),
-      brier(prb, yv > kmid - 1),
+      # Claude Sonnet 5.6 High 2026-12-27          1 line
+      if (!anyNA(event)) brier(prb, event),
       br2(prb), var(lp), var(prb), mean(abs(prb - 0.5))
     )
     stats[i, ] <- st
@@ -2037,7 +2043,9 @@ print.bormStats <- function(x, dec = 3, ...) {
   print(round(x$stats, dec))
   cat("\nDxy: Somers' Dxy rank correlation; C: concordance probability; rho: Spearman correlation\n")
   cat("g, gp: Gini's mean difference (linear predictor, probability scales)\n")
-  cat("B: Brier score; EV: explained variation; v, vp: variance (linear predictor, probability scales)\n")
+  # Claude Sonnet 5.6 High 2026-12-27          2 lines
+  if ("B" %in% colnames(x$stats)) cat("B: Brier score; ")
+  cat("EV: explained variation; v, vp: variance (linear predictor, probability scales)\n")
   invisible()
 }
 

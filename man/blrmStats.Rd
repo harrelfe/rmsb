@@ -23,7 +23,7 @@ list of class \code{blrmStats} whose most important element is \code{Stats}.  Th
 \item{"Dxy"}{Somers' Dxy rank correlation between predicted and observed.  The concordance probability (c-index; AUROC in the binary Y case) may be obtained from the relationship Dxy=2(c-0.5).}
 \item{"g"}{Gini's mean difference: the average absolute difference over all pairs of linear predictor values}
 \item{"gp"}{Gini's mean difference on the predicted probability scale}
-\item{"B"}{Brier score}
+\item{"B"}{Brier score for Y >= the level of the middle intercept}
 \item{"EV"}{explained variation}
 \item{"v"}{variance of linear predictor}
 \item{"vp"}{variable of estimated probabilities}
