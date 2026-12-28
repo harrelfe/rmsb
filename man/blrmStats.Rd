@@ -20,7 +20,7 @@ blrmStats(fit, ns = 400, prob = 0.95, pl = FALSE, dist = c("density", "hist"))
 \value{
 list of class \code{blrmStats} whose most important element is \code{Stats}.  The indexes computed are defined below, with gp, B, EV, and vp computed using the intercept corresponding to the median value of Y.  See \url{https://fharrell.com/post/addvalue} for more information.
 \describe{
-\item{"Dxy"}{Somers' Dxy rank correlation between predicted and observed.  The concordance probability (c-index; AUROC in the binary Y case) may be obtained from the relationship Dxy=2(c-0.5).}
+\item{"Dxy"}{Somers' Dxy rank correlation between predicted and observed.  The concordance probability (c-index; AUROC in the binary Y case) may be obtained from the relationship Dxy=2(c-0.5).  \code{Dxy} and \code{C} are \code{NA} if there is any left or interval censoring.}
 \item{"g"}{Gini's mean difference: the average absolute difference over all pairs of linear predictor values}
 \item{"gp"}{Gini's mean difference on the predicted probability scale}
 \item{"B"}{Brier score for Y >= the level of the middle intercept}

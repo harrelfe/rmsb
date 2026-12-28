@@ -185,7 +185,7 @@ Set \code{options(rmsbmsg=FALSE)} to suppress certain information messages.
 }
 }
 \references{
-Harrell FE (2026). Extending Ordinal Regression with Y-Dependent Effects. \emph{Statistical Thinking}. \url{https://doi.org/10.59350/x5a0t-dh905}
+Harrell FE (2026). Extending Ordinal Regression with Y-Dependent Effects. \emph{Statistical Thinking}. \doi{10.59350/x5a0t-dh905}
 }
 \seealso{
 \code{\link[=blrm]{blrm()}}, \code{\link[rms:orm]{rms::orm()}}, \code{\link[rms:ormIdx]{rms::ormIdx()}}, \code{\link[=print.borm]{print.borm()}}, \code{\link[=bormStats]{bormStats()}}, \code{\link[=stanDx]{stanDx()}}, \code{\link[=stanGet]{stanGet()}}, \code{\link[=coef.rmsb]{coef.rmsb()}}, \code{\link[=vcov.rmsb]{vcov.rmsb()}}, \code{\link[=print.rmsb]{print.rmsb()}}

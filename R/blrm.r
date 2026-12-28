@@ -961,7 +961,7 @@ brierEvent <- function(y, r, k) {
 ##' @param dist if `pl` is `TRUE` specifies whether to plot the density estimate (the default) or a histogram
 ##' @return list of class `blrmStats` whose most important element is `Stats`.  The indexes computed are defined below, with gp, B, EV, and vp computed using the intercept corresponding to the median value of Y.  See <https://fharrell.com/post/addvalue> for more information.
 ##' \describe{
-##'  \item{"Dxy"}{Somers' Dxy rank correlation between predicted and observed.  The concordance probability (c-index; AUROC in the binary Y case) may be obtained from the relationship Dxy=2(c-0.5).}
+##'  \item{"Dxy"}{Somers' Dxy rank correlation between predicted and observed.  The concordance probability (c-index; AUROC in the binary Y case) may be obtained from the relationship Dxy=2(c-0.5).  `Dxy` and `C` are `NA` if there is any left or interval censoring.}
 ##'  \item{"g"}{Gini's mean difference: the average absolute difference over all pairs of linear predictor values}
 ##'  \item{"gp"}{Gini's mean difference on the predicted probability scale}
 ##'  \item{"B"}{Brier score for Y >= the level of the middle intercept}
@@ -984,7 +984,7 @@ blrmStats <- function(fit, ns = 400, prob = 0.95, pl = FALSE,
 
   f <- fit[c(
     "x", "y", "z", "non.slopes", "interceptRef", "pppo", "cppo",
-    "draws", "ylevels", "tauInfo"
+    "draws", "ylevels", "tauInfo", "Ncens1"
   )]
   X <- f$x
   Z <- f$z
@@ -992,11 +992,16 @@ blrmStats <- function(fit, ns = 400, prob = 0.95, pl = FALSE,
   if (length(X) == 0 | length(y) == 0) {
     stop("must have specified x=TRUE, y=TRUE to blrm")
   }
-  if (is.matrix(y)) {
-    # Claude Sonnet 5.6 High 2026-12-27          1 line
-    if (any(y[, 1] != y[, 2], na.rm = TRUE)) warning("some observations are censored but only left endpoint used in summary statistics")
-    y <- y[, 1]
-  }
+  # Claude Sonnet 5.6 High 2026-12-28          2 lines
+  # As in borm() and rms::orm(), no C or Dxy with left or interval censoring
+  leftint <- any(f$Ncens1[c("left", "interval")] > 0, na.rm = TRUE)
+  # Claude Sonnet 5.6 High 2026-12-28          4 lines
+  # Sy: the response used for C and Dxy, with right censoring as in borm()
+  anycens <- any(f$Ncens1 > 0)
+  Sy <- if (anycens && !leftint) Ocens2Surv(y)
+  if (is.matrix(y)) y <- y[, 1]
+  # Claude Sonnet 5.6 High 2026-12-28          1 line
+  y[is.infinite(y)] <- NA     # left censored; as.integer(-Inf) would warn
   y <- as.integer(y) - 1
   nrp <- f$non.slopes
   kmid <- f$interceptRef # intercept close to median
@@ -1020,8 +1025,10 @@ blrmStats <- function(fit, ns = 400, prob = 0.95, pl = FALSE,
   # B: Brier score for Y >= the level of the middle intercept; omitted if unknown
   event <- brierEvent(f$y, kmid, length(ylev) - 1L)
   if (anyNA(event)) stats <- stats[, colnames(stats) != "B", drop = FALSE]
-  dxy <- function(x, y) {
-    con <- survival::concordancefit(survival::Surv(y), x)$count
+  # Claude Sonnet 5.6 High 2026-12-28          3 lines
+  if (!length(Sy)) Sy <- survival::Surv(y)
+  dxy <- function(x, Sy) {
+    con <- survival::concordancefit(Sy, x)$count
     conc <- con["concordant"]
     disc <- con["discordant"]
     (conc - disc) / (conc + disc)
@@ -1046,7 +1053,8 @@ blrmStats <- function(fit, ns = 400, prob = 0.95, pl = FALSE,
     prb <- plogis(lp)
     # Claude Sonnet 5.6 High 2026-12-27          2 lines
     ok <- is[!is.na(y[is])]   # y is NA for omitted censored rows
-    d <- dxy(lp[ok], y[ok])
+    # Claude Sonnet 5.6 High 2026-12-28          1 line
+    d <- if (leftint) NA_real_ else dxy(lp[ok], Sy[ok])
     C <- (d + 1.) / 2.
     st <- c(
       d, C, GiniMd(lp), GiniMd(prb),
@@ -1059,7 +1067,8 @@ blrmStats <- function(fit, ns = 400, prob = 0.95, pl = FALSE,
   sbar <- colMeans(stats)
   se <- apply(stats, 2, sd)
   hpd <- apply(stats, 2, HPDint, prob = prob)
-  sym <- apply(stats, 2, distSym)
+  # Claude Sonnet 5.6 High 2026-12-28          1 line
+  sym <- apply(stats, 2, distSym, na.rm = TRUE)
 
   # Claude Sonnet 5 2026-11-22
   # bormFmtCI (shared, defined in borm.r -- one namespace across R/)
@@ -1074,7 +1083,8 @@ blrmStats <- function(fit, ns = 400, prob = 0.95, pl = FALSE,
     oldpar <- par(no.readonly = TRUE)
     on.exit(par(oldpar))
     par(mfrow = c(4, 2), mar = c(3, 2, 0.5, 0.5), mgp = c(1.75, .55, 0))
-    for (w in setdiff(statnames, "C")) {
+    # Claude Sonnet 5.6 High 2026-12-28          1 line
+    for (w in setdiff(statnames, c("C", if (leftint) "Dxy"))) {
       p <- switch(dist,
         density = {
           den <- density(stats[, w])

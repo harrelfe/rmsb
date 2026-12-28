@@ -57,7 +57,7 @@
 ##' @param ... passed to [rstan::optimizing()] or the `cmdstanr` optimizing function. For `backend='stanli'` only `iter` and `seed` are passed to `stanli::optimize_model()`; other arguments are ignored with a warning. `sampling.args` is usually used instead.
 ##' @return an `rms` fit object of class `borm`, `rmsb`, `rms`, closely paralleling [blrm()]'s own return value (see its documentation); also contains `rstan`, `cmdstanr`, or `stanli` sampling results under the name `rstan`.
 ##' @references
-##' Harrell FE (2026). Extending Ordinal Regression with Y-Dependent Effects. *Statistical Thinking*. <https://doi.org/10.59350/x5a0t-dh905>
+##' Harrell FE (2026). Extending Ordinal Regression with Y-Dependent Effects. *Statistical Thinking*. \doi{10.59350/x5a0t-dh905}
 ##' @examples
 ##' # The primary source of examples for borm() is
 ##' # https://hbiostat.org/R/examples/blrm/borms.html
@@ -1864,7 +1864,10 @@ bormFmtCI <- function(point, lower, upper, dec = 3) {
   lang <- prType()
   tailstr <- paste0(' [', round(lower, dec), ', ', round(upper, dec), ']')
   if (lang != 'plain') tailstr <- markupSpecs[[lang]][['smaller2']](tailstr)
-  paste0(round(point, dec), tailstr)
+  # Claude Sonnet 5.6 High 2026-12-28          3 lines
+  r <- paste0(round(point, dec), tailstr)
+  r[! is.finite(point)] <- NA_character_  # so that rms::reListclean drops it
+  r
 }
 
 ##' Compute Indexes of Predictive Accuracy and Their Uncertainties for `borm()`
@@ -1906,6 +1909,8 @@ bormStats <- function(fit, ns = 400, prob = 0.95, pl = FALSE,
     Sy <- survival::Surv(Y)
     yv <- Y
   }
+  # Claude Sonnet 5.6 High 2026-12-28          1 line
+  yv[is.infinite(yv)] <- NA   # left censored; as.integer(-Inf) would warn
   yv <- as.integer(yv) - 1
   nrp <- f$non.slopes
   kmid <- f$interceptRef
