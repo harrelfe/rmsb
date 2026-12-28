@@ -2167,8 +2167,27 @@ print.borm <- function(x, dec = 4, coefs = TRUE, intercepts = x$non.slopes < 10,
   }
   stime <- if (length(x$sampling_time)) paste0(round(x$sampling_time, 1), "s")
 
+  # Claude Sonnet 5.6 High 2026-12-28          15 lines
+  # Censoring counts, shown as print.orm() shows them
+  Ncens <- x$Ncens1
+  ce <- ced <- NULL
+  if (length(Ncens)) {
+    if (sum(Ncens > 0) == 1) {   # only one type of censoring; be concise
+      cthere <- which(Ncens > 0)
+      ce <- paste0(c("L", "R", "I")[cthere], "=", Ncens[cthere])
+    } else if (sum(Ncens) > 0) {
+      ce  <- sum(Ncens)
+      ced <- paste(c(if (Ncens[1] > 0) paste0("L=", Ncens[1]),
+                     if (Ncens[2] > 0) paste0("R=", Ncens[2]),
+                     if (Ncens[3] > 0) paste0("I=", Ncens[3])), collapse = ", ")
+    }
+  }
+
   misc <- rms::reListclean(
     Obs = x$N,
+    # Claude Sonnet 5.6 High 2026-12-28          2 lines
+    Censored = ce,
+    " " = ced,
     "Distinct Y" = length(x$freq),
     "Median Y" = x$mediany,
     p = x$p,
