@@ -38,6 +38,7 @@ borm(
   sampling.args = NULL,
   showopt = FALSE,
   cores_loo = 1,
+  monotone = FALSE,
   ...
 )
 }
@@ -108,6 +109,8 @@ borm(
 
 \item{cores_loo}{number of cores for \code{\link[loo:loo]{loo::loo()}}'s own internal Pareto-smoothing computation (passed as its \code{cores} argument, for both backends). Defaults to \code{1}, not to the number of cores \code{options('mc.cores')} may be set to for other purposes (e.g. parallelizing chains), because \code{loo()} tries to fork the R session whenever \code{cores > 1}, and forking is unavailable in some environments -- e.g. the Positron IDE -- causing \code{loo()} to fail with an uninformative "loo failed" warning until that error is actually surfaced. Increase this only when you know forking is safe in your environment.}
 
+\item{monotone}{set to \code{TRUE} to force \code{Prob(Y >= y)} to be non-increasing in \code{y} for every posterior draw when \code{yde}/\code{ytrans} are given.  The default, \code{FALSE}, leaves the y-dependent effects unconstrained.  Ignored without \code{yde}.  See Details.}
+
 \item{...}{passed to \code{\link[rstan:optimizing]{rstan::optimizing()}} or the \code{cmdstanr} optimizing function. For \code{backend='stanli'} only \code{iter} and \code{seed} are passed to \code{stanli::optimize_model()}; other arguments are ignored with a warning. \code{sampling.args} is usually used instead.}
 }
 \value{
@@ -126,6 +129,17 @@ The Stan code internally uses a Dirichlet prior on the multinomial (category) pr
 Design matrix columns are centered and QR-orthogonalized (via \code{rmsb}'s internal \code{selectedQr()}, the identical mechanism \code{\link[=blrm]{blrm()}} uses) before being handed to the Stan code, so that highly collinear columns do not hinder posterior sampling; \strong{this transformation is done entirely in R, not in the Stan code}, which receives and fits \code{beta} on the already-transformed scale and knows nothing of the original covariate scale. Parameters are transformed back to the original data scale before being returned. Stan diagnostic output (e.g. from \code{\link[=stanDx]{stanDx()}} or \code{\link[=stanGet]{stanGet()}}) will show intercepts and coefficients on the centered/QR-transformed scale; everything \code{borm()} itself returns and prints is on the original, uncentered scale.
 
 As with \code{\link[=blrm]{blrm()}}, priors on regression coefficients (\code{beta}) are specified through contrasts, via \code{pcontrast}, rather than directly; see \code{\link[=blrm]{blrm()}}'s own documentation for the full \code{pcontrast} syntax, which \code{borm()} reuses unchanged (contrasts on \code{beta} alone). \code{tau} (the \code{yde} coefficient matrix, present only when \code{yde}/\code{ytrans} are given) has no prior by default (\code{tausd=Inf}), just as \code{beta} has none when \code{pcontrast} is not given; a finite \code{tausd} gives \code{normal(0, tausd)} independently on every entry, and giving \code{npcontrast} makes \code{borm()} ignore \code{tausd} altogether, so that \code{npcontrast} is then the only source of priors on \code{tau} (entries of \code{tau} not involved in any contrast then have flat, improper priors). Unlike \code{blrm()}'s own \code{npcontrast} (which can only reference \code{tau}), \code{borm()}'s \code{npcontrast} can reference \code{beta}, \code{tau}, or both in the same contrast, since a Y-dependent effect is a combination of the two (\verb{beta_j + Z_j . tau . ytransmat[y,]}, the effect of predictor \code{j} at Y value \code{y}). Each named predictor-setting list in \code{npcontrast} may include \code{ycut}, the Y value at which to evaluate that setting's \code{tau} contribution (see \code{pcontrast}'s own documentation for the general named-setting-list/\code{contrast=expression()} syntax, which is otherwise identical); a setting with no \code{ycut} contributes a pure-\code{beta} row, letting simple contrasts reduce to exactly the pure-\code{beta} or pure-\code{tau} case with no special syntax -- e.g. two settings sharing the same covariate values but different \code{ycut} have their \code{beta} parts cancel exactly in a difference, giving a contrast purely on the Y-dependent effect.
+
+With y-dependent effects, an unconstrained fit can give a \code{Prob(Y >= y)} that increases with \code{y}, i.e., negative cell probabilities, because the likelihood involves only the cells that were observed.  \code{monotone=TRUE} rules this out.  \code{Prob(Y >= y)} is non-increasing at \code{yde} covariate settings \code{z} when \verb{alpha_j - alpha_\{j+1\} >= z' tau (g(y_\{j+2\}) - g(y_\{j+1\}))} for each pair of adjacent intercepts, where \code{g} is \code{ytrans}.  No draws are rejected or discarded: the Stan code samples a middle intercept and unconstrained quantities that set how far each gap between intercepts exceeds its smallest allowed value, so that every draw satisfies the constraint.  The prior is the usual Dirichlet prior on the cell probabilities and the usual prior on \code{tau}, jointly restricted to the region satisfying the constraint.  The constraint is imposed at the observed levels of Y and at the distinct \code{yde} covariate settings in the data (for a single \code{yde} column, at its minimum and maximum, which suffices).  Predictions at settings outside that range, or at \code{ycut} values that are not observed levels, are not guaranteed to be monotonic.  The constraint does not make a poorly chosen \code{ytrans} fit well.
+
+This approach differs from that of McKinley, Morters, and Wood (2015; see References), who also guarantee stochastic ordering over a finite range of the predictors:
+\itemize{
+\item They use non-proportional odds models with separate slopes at each cut-point, whereas \code{borm()} uses y-dependent effects with a shape chosen by the user, \verb{z' tau g(y)}.
+\item They update one parameter at a time using random-walk proposals bounded by neighboring parameters, whereas \code{borm()} reparameterizes the model so that Hamiltonian Monte Carlo updates all parameters jointly in an unconstrained space.
+\item With several predictors they bound each predictor separately by its observed range, which covers every corner of the box formed by those ranges, whereas \code{borm()} constrains only the observed covariate combinations, which is less restrictive.
+\item Their prior for a cut-point is a normal distribution truncated below at a bound that depends on the previous cut-point and the slopes, whereas \code{borm()} jointly truncates its Dirichlet and \code{tau} priors.
+\item They use reversible-jump MCMC to choose between proportional and non-proportional odds and to select variables, which \code{borm()} does not do.
+}
 
 \code{borm()} implements a single-level hierarchical random intercept for repeated-measures/clustered data via \code{cluster()} in the model formula, exactly as \code{\link[=blrm]{blrm()}} does, and additionally implements the dual-sigma \code{mix_re} extension to that random intercept (from \code{orm.rfit()}, \code{rms}'s internal, undocumented random-intercept fitter) via a \code{mix_re()} term in the formula (used together with \code{cluster()}), exactly as \code{\link[rms:orm]{rms::orm()}} does -- see \code{\link[rms:orm.fit]{rms::orm.fit()}}'s own documentation, under \code{mre}, for the full statistical description of this extension. \code{mix_re} is not a \code{borm()} argument; it is extracted from the formula the same way \code{cluster} is.
 
@@ -186,6 +200,8 @@ Set \code{options(rmsbmsg=FALSE)} to suppress certain information messages.
 }
 \references{
 Harrell FE (2026). Extending Ordinal Regression with Y-Dependent Effects. \emph{Statistical Thinking}. \doi{10.59350/x5a0t-dh905}
+
+McKinley TJ, Morters M, Wood JLN (2015). Bayesian Model Choice in Cumulative Link Ordinal Regression Models. \emph{Bayesian Analysis} 10(1):1-30. \doi{10.1214/14-BA884}
 }
 \seealso{
 \code{\link[=blrm]{blrm()}}, \code{\link[rms:orm]{rms::orm()}}, \code{\link[rms:ormIdx]{rms::ormIdx()}}, \code{\link[=print.borm]{print.borm()}}, \code{\link[=bormStats]{bormStats()}}, \code{\link[=stanDx]{stanDx()}}, \code{\link[=stanGet]{stanGet()}}, \code{\link[=coef.rmsb]{coef.rmsb()}}, \code{\link[=vcov.rmsb]{vcov.rmsb()}}, \code{\link[=print.rmsb]{print.rmsb()}}

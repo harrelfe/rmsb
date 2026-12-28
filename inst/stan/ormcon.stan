@@ -176,6 +176,30 @@ functions {
   vector logCDF_cloglog  (vector x) { return log1m_exp(-exp(fmin(x, 700.))); }
   vector logCCDF_cloglog (vector x) { return -exp(fmin(x, 700.)); }
 
+  // Claude Sonnet 5.6 High 2026-12-28          22 lines
+  // log F, log(1 - F) and log density of each link: 1=logistic 2=probit 3=loglog 4=cloglog 5=cauchit
+  real logF_link(int link, real x) {
+    if (link == 1) return logCDF_logistic(x);
+    if (link == 2) return logCDF_probit(x);
+    if (link == 3) return logCDF_loglog(x);
+    if (link == 4) return logCDF_cloglog(x);
+    return logCDF_cauchit(x);
+  }
+  real logS_link(int link, real x) {
+    if (link == 1) return logCCDF_logistic(x);
+    if (link == 2) return logCCDF_probit(x);
+    if (link == 3) return logCCDF_loglog(x);
+    if (link == 4) return logCCDF_cloglog(x);
+    return logCCDF_cauchit(x);
+  }
+  real logdens_link(int link, real x) {
+    if (link == 1) return log_inv_logit(x) + log_inv_logit(-x);
+    if (link == 2) return std_normal_lpdf(x);
+    if (link == 3) return -x - exp(-x);
+    if (link == 4) return x - exp(x);
+    return cauchy_lpdf(x | 0, 1);
+  }
+
   // Claude Sonnet 5 2026-11-16          6 lines
   // Per-family inverse CDF (quantile function), each exactly inverting
   // the CDF the matching pw_log_lik_* branch above actually uses, so
@@ -397,6 +421,13 @@ data {
   // arithmetic -- see bormDoconYde()'s own documentation for why a
   // single whole-matrix transform at the end, as pcontrast's C above
   // uses, does not work here).
+  // Claude Sonnet 5.6 High 2026-12-28          5 lines
+  int<lower = 0, upper = 1> mono;     // 1: force Prob(Y>=y) to be non-increasing in y
+  int<lower = 0> nv;                  // number of yde covariate settings constrained
+  matrix[nv, q] Zv;                   // those settings, on the same scale as Z
+  vector<lower = 0>[mono ? k - 2 : 0] gap0;  // typical intercept spacing (helps initial values)
+  int<lower = 0, upper = 1> ujac;     // 1 when sampling, 0 when optimizing
+
   int<lower = 0> cn2;
   matrix[cn2, p + q * m] C2;
   vector[cn2] cmus2;
@@ -451,7 +482,10 @@ transformed data {
 
 parameters {
   vector[p] beta;                    // coefficients on X
-  simplex[k] pi;                      // category probabilities at X = 0 and Z = 0 (both before centering)
+  // Claude Sonnet 5.6 High 2026-12-28          3 lines
+  array[mono ? 0 : 1] simplex[k] pi;  // category probabilities at X = 0 and Z = 0 (when not mono)
+  array[mono] real a_mid;             // mono: the middle intercept
+  vector[mono ? k - 2 : 0] u;         // mono: free part of each intercept gap
   vector[Nc] gamma_raw;                // unscaled per-cluster random effects
   // Exactly one of sigmag or (sigma1, sigma2) is actually used, chosen
   // by use_mre; the other is declared with 0 elements (same idiom
@@ -493,6 +527,8 @@ transformed parameters {
   vector[N] ydeterm1 = rows_dot_product(ZT, ytransmat[ia_p1]);
   vector[N] ydeterm2 = rows_dot_product(ZT, ytransmat[ia2_safe_p1]);
 
+  // Claude Sonnet 5.6 High 2026-12-28          2 lines
+  if (mono == 0) {
   // Claude Opus 5.5 High 2026-12-21          6 lines
   // cumtail[j] = sum(pi[j:k]), for every j at once, in O(k) total
   // instead of the O(k^2) a fresh sum(pi[j:k]) per j (k-1 of them, each
@@ -508,7 +544,7 @@ transformed parameters {
   // summation-order noise, far below the 1e-10 clamp below, which
   // already exists for exactly this kind of noise -- see its own
   // comment, unchanged).
-  vector[k] cumtail = reverse(cumulative_sum(reverse(pi)));
+    vector[k] cumtail = reverse(cumulative_sum(reverse(pi[1])));
   // Claude Sonnet 5 2026-11-16          12 lines
   // Dispatch on link, not hardcoded logit() -- see invCDF_* comment
   // above. logit() is only the correct inverse CDF when link == 1.
@@ -532,6 +568,19 @@ transformed parameters {
     else if (link == 3) alpha[j - 1] = invCDF_loglog(cp);
     else if (link == 4) alpha[j - 1] = invCDF_cloglog(cp);
     else                 alpha[j - 1] = invCDF_cauchit(cp);
+  }
+  // Claude Sonnet 5.6 High 2026-12-28          12 lines
+  } else {
+    // Prob(Y>=y) is non-increasing at a setting z when
+    // alpha[j] - alpha[j+1] >= z' tau (g(y[j+2]) - g(y[j+1])) for all j
+    int mid = k %/% 2;
+    matrix[nv, m] ZvT = Zv * tau;
+    vector[k - 2] gap;
+    for (j in 1:(k - 2))
+      gap[j] = fmax(max(ZvT * (ytransmat[j + 2] - ytransmat[j + 1])'), 0) + gap0[j] * exp(u[j]);
+    alpha[mid] = a_mid[1];
+    for (i in 1:(mid - 1)) alpha[mid - i] = alpha[mid - i + 1] + gap[mid - i];
+    for (j in (mid + 1):(k - 1)) alpha[j] = alpha[j - 1] - gap[j - 1];
   }
 
   if (Nc == 0) {
@@ -565,7 +614,22 @@ model {
     }
   }
   target += log_lik;
-  target += dirichlet_lpdf(pi | rep_vector(conc, k));
+  // Claude Sonnet 5.6 High 2026-12-28          15 lines
+  if (mono == 0) target += dirichlet_lpdf(pi[1] | rep_vector(conc, k));
+  else {
+    // the same Dirichlet prior on the implied cell probabilities
+    real lp_pi = logS_link(link, alpha[1]) + logF_link(link, alpha[k - 1]);
+    for (j in 2:(k - 1))
+      lp_pi += alpha[j] > 0 ?
+        log_diff_exp(logS_link(link, alpha[j]), logS_link(link, alpha[j - 1])) :
+        log_diff_exp(logF_link(link, alpha[j - 1]), logF_link(link, alpha[j]));
+    target += (conc - 1) * lp_pi;
+    // log Jacobian of (a_mid, u) -> pi
+    if (ujac == 1) {
+      for (j in 1:(k - 1)) target += logdens_link(link, alpha[j]);
+      target += sum(u);
+    }
+  }
   if (cn > 0) target += normal_lpdf(C * beta | cmus, csds);
   if (cn2 > 0) target += normal_lpdf(C2 * append_row(beta, to_vector(tau)) | cmus2, csds2);
   // Claude Sonnet 5 2026-11-21          1 line

@@ -12,6 +12,16 @@
 ##'
 ##' As with [blrm()], priors on regression coefficients (`beta`) are specified through contrasts, via `pcontrast`, rather than directly; see [blrm()]'s own documentation for the full `pcontrast` syntax, which `borm()` reuses unchanged (contrasts on `beta` alone). `tau` (the `yde` coefficient matrix, present only when `yde`/`ytrans` are given) has no prior by default (`tausd=Inf`), just as `beta` has none when `pcontrast` is not given; a finite `tausd` gives `normal(0, tausd)` independently on every entry, and giving `npcontrast` makes `borm()` ignore `tausd` altogether, so that `npcontrast` is then the only source of priors on `tau` (entries of `tau` not involved in any contrast then have flat, improper priors). Unlike `blrm()`'s own `npcontrast` (which can only reference `tau`), `borm()`'s `npcontrast` can reference `beta`, `tau`, or both in the same contrast, since a Y-dependent effect is a combination of the two (`beta_j + Z_j . tau . ytransmat[y,]`, the effect of predictor `j` at Y value `y`). Each named predictor-setting list in `npcontrast` may include `ycut`, the Y value at which to evaluate that setting's `tau` contribution (see `pcontrast`'s own documentation for the general named-setting-list/`contrast=expression()` syntax, which is otherwise identical); a setting with no `ycut` contributes a pure-`beta` row, letting simple contrasts reduce to exactly the pure-`beta` or pure-`tau` case with no special syntax -- e.g. two settings sharing the same covariate values but different `ycut` have their `beta` parts cancel exactly in a difference, giving a contrast purely on the Y-dependent effect.
 ##'
+##' With y-dependent effects, an unconstrained fit can give a `Prob(Y >= y)` that increases with `y`, i.e., negative cell probabilities, because the likelihood involves only the cells that were observed.  `monotone=TRUE` rules this out.  `Prob(Y >= y)` is non-increasing at `yde` covariate settings `z` when `alpha_j - alpha_{j+1} >= z' tau (g(y_{j+2}) - g(y_{j+1}))` for each pair of adjacent intercepts, where `g` is `ytrans`.  No draws are rejected or discarded: the Stan code samples a middle intercept and unconstrained quantities that set how far each gap between intercepts exceeds its smallest allowed value, so that every draw satisfies the constraint.  The prior is the usual Dirichlet prior on the cell probabilities and the usual prior on `tau`, jointly restricted to the region satisfying the constraint.  The constraint is imposed at the observed levels of Y and at the distinct `yde` covariate settings in the data (for a single `yde` column, at its minimum and maximum, which suffices).  Predictions at settings outside that range, or at `ycut` values that are not observed levels, are not guaranteed to be monotonic.  The constraint does not make a poorly chosen `ytrans` fit well.
+##'
+##' This approach differs from that of McKinley, Morters, and Wood (2015; see References), who also guarantee stochastic ordering over a finite range of the predictors:
+##'
+##' * They use non-proportional odds models with separate slopes at each cut-point, whereas `borm()` uses y-dependent effects with a shape chosen by the user, `z' tau g(y)`.
+##' * They update one parameter at a time using random-walk proposals bounded by neighboring parameters, whereas `borm()` reparameterizes the model so that Hamiltonian Monte Carlo updates all parameters jointly in an unconstrained space.
+##' * With several predictors they bound each predictor separately by its observed range, which covers every corner of the box formed by those ranges, whereas `borm()` constrains only the observed covariate combinations, which is less restrictive.
+##' * Their prior for a cut-point is a normal distribution truncated below at a bound that depends on the previous cut-point and the slopes, whereas `borm()` jointly truncates its Dirichlet and `tau` priors.
+##' * They use reversible-jump MCMC to choose between proportional and non-proportional odds and to select variables, which `borm()` does not do.
+##'
 ##' `borm()` implements a single-level hierarchical random intercept for repeated-measures/clustered data via `cluster()` in the model formula, exactly as [blrm()] does, and additionally implements the dual-sigma `mix_re` extension to that random intercept (from `orm.rfit()`, `rms`'s internal, undocumented random-intercept fitter) via a `mix_re()` term in the formula (used together with `cluster()`), exactly as [rms::orm()] does -- see [rms::orm.fit()]'s own documentation, under `mre`, for the full statistical description of this extension. `mix_re` is not a `borm()` argument; it is extracted from the formula the same way `cluster` is.
 ##'
 ##' When using the `cmdstan` backend, `cmdstanr` will need to compile the Stan code once per computer, only recompiling when the Stan source code changes. By default the compiled code is stored in directory `.rmsb` under your home directory. Specify `options(rmsbdir=)` to specify a different location.
@@ -54,10 +64,13 @@
 ##' @param sampling.args a list containing parameters to pass to [rstan::sampling()], to the `cmdstanr` `sample` function, or to `stanli::sample_model()`, other than `iter, warmup, chains, refresh, init`, which are already arguments to `borm`. For `backend='stanli'` the `rstan`/`cmdstanr` names `adapt_delta`, `max_treedepth` (also inside `control=list()`), `stepsize`, and `cores` are translated to `stanli`'s `delta`, `max_depth`, `step_size`, and `parallel_chains`; other elements are passed unchanged. A good use of this is `sampling.args=list(seed=3)` to get reproducible sampling. If Stan reports many divergent transitions -- which can happen for near-separated data, e.g. two groups whose Y distributions barely overlap -- try `sampling.args=list(control=list(adapt_delta=0.995, max_treedepth=15))` (for `rstan`; `cmdstanr`'s `sample()` takes `adapt_delta`/`max_treedepth` directly rather than nested in `control`) before concluding the model itself is wrong: in one such case this cut divergent transitions by about 85% with no change to the model or data. This is not `borm()`'s own default because it roughly doubles sampling time on an otherwise well-behaved fit for no benefit (confirmed directly: 2.4x slower, identical zero divergences, on ordinary non-separated data) -- raise it only when you actually see divergence warnings.
 ##' @param showopt set to `TRUE` to show Stan optimizer output
 ##' @param cores_loo number of cores for [loo::loo()]'s own internal Pareto-smoothing computation (passed as its `cores` argument, for both backends). Defaults to `1`, not to the number of cores `options('mc.cores')` may be set to for other purposes (e.g. parallelizing chains), because `loo()` tries to fork the R session whenever `cores > 1`, and forking is unavailable in some environments -- e.g. the Positron IDE -- causing `loo()` to fail with an uninformative "loo failed" warning until that error is actually surfaced. Increase this only when you know forking is safe in your environment.
+##' @param monotone set to `TRUE` to force `Prob(Y >= y)` to be non-increasing in `y` for every posterior draw when `yde`/`ytrans` are given.  The default, `FALSE`, leaves the y-dependent effects unconstrained.  Ignored without `yde`.  See Details.
 ##' @param ... passed to [rstan::optimizing()] or the `cmdstanr` optimizing function. For `backend='stanli'` only `iter` and `seed` are passed to `stanli::optimize_model()`; other arguments are ignored with a warning. `sampling.args` is usually used instead.
 ##' @return an `rms` fit object of class `borm`, `rmsb`, `rms`, closely paralleling [blrm()]'s own return value (see its documentation); also contains `rstan`, `cmdstanr`, or `stanli` sampling results under the name `rstan`.
 ##' @references
 ##' Harrell FE (2026). Extending Ordinal Regression with Y-Dependent Effects. *Statistical Thinking*. \doi{10.59350/x5a0t-dh905}
+##'
+##' McKinley TJ, Morters M, Wood JLN (2015). Bayesian Model Choice in Cumulative Link Ordinal Regression Models. *Bayesian Analysis* 10(1):1-30. \doi{10.1214/14-BA884}
 ##' @examples
 ##' # The primary source of examples for borm() is
 ##' # https://hbiostat.org/R/examples/blrm/borms.html
@@ -121,7 +134,8 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
                  method = c("both", "sampling", "optimizing"),
                  inito = "random", inits = inito,
                  standata = FALSE, file = NULL, debug = FALSE,
-                 sampling.args = NULL, showopt = FALSE, cores_loo = 1, ...) {
+                 sampling.args = NULL, showopt = FALSE, cores_loo = 1,
+                 monotone = FALSE, ...) {
   call <- match.call()
   method <- match.arg(method)
   family <- match.arg(family)
@@ -552,12 +566,28 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
 
   link <- match(family, c("logistic", "probit", "loglog", "cloglog", "cauchit"))
 
+  # Claude Sonnet 5.6 High 2026-12-28          12 lines
+  # monotone=TRUE: force Prob(Y>=y) to be non-increasing in y at the yde
+  # settings in the data.  With one yde column the two extremes suffice
+  mono <- as.integer(monotone && qyde > 0)
+  Zv   <- matrix(0., 0, qyde)
+  gap0 <- numeric(0)
+  if (mono) {
+    Zv <- if (qyde == 1) matrix(range(Zs), 2) else unique(as.matrix(Zs))
+    # typical intercept spacing, used only to scale the free gaps
+    freq <- tabulate(pmax(y0, 0L) + 1L, k) + 0.5
+    cump <- rev(cumsum(rev(freq))) / sum(freq)
+    gap0 <- -diff(eval(rms::probabilityFamilies[[family]][[2]])(cump[-1]))
+  }
+
   d <- list(
     X = Xs, N = sum(use), p = p, k = k, link = link,
     q = qyde, m = myde,
     Z = if (qyde > 0) Zs else matrix(0., sum(use), 0),
     ytransmat = ytransmat4stan, tausd = if (tauprior == 1L) tausd else 1,
     tauprior = tauprior,
+    # Claude Sonnet 5.6 High 2026-12-28          1 line
+    mono = mono, nv = nrow(Zv), Zv = Zv, gap0 = as.array(gap0), ujac = 1L,
     ia = idx$ia, ia2 = idx$ia2, sgn = idx$sgn,
     conc = conc,
     cn = 0L, C = array(0., c(0, p)), cmus = array(numeric(0)), csds = array(numeric(0)),
@@ -732,6 +762,8 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
   alphasign <- 1.
 
   if (method != "sampling") {
+    # Claude Sonnet 5.6 High 2026-12-28          1 line
+    d$ujac <- 0L   # optimizers omit Jacobians
     d$conc <- 1.0 # see borm()'s own documentation: closer to MLE for optimizing
     # Claude Opus 5.5 High 2026-12-17          10 lines
     # stanli (>= 0.36.0) optimizes without the Jacobian by default, as
@@ -760,6 +792,8 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
       }
     }
     d$conc <- conc # restore
+    # Claude Sonnet 5.6 High 2026-12-28          1 line
+    d$ujac <- 1L
     rc <- switch(obackend,
       rstan = g$return_code,
       cmdstan = g$return_codes(),
