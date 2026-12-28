@@ -1,4 +1,7 @@
-Changes for 2.1-0 (2026-12-27)
+Changes for 2.1-0 (2026-12-28)
+* Quantiles for borm() fits with y-dependent effects: each posterior draw's Prob(Y>=y) is first sorted into decreasing order, since it can increase with y. One warning reports how often and by how much (threshold options(rms.nonmono.tol=0.01)).
+* borm with yde: quantiles for observations with a missing predictor are now NA.  Previously a number was returned.
+  * Quantile() for blrm and borm fits now estimates quantiles as rms::orm does, so estimated quantiles change.  Each observation now gets its own curve, so a result no longer depends on the other observations in the same call.  The created function has a new argument method='interpolated' (default) or 'discrete'.  With codes=TRUE and cppo, cppo is now evaluated at the Y values, not the integer codes.  A missing linear predictor gives NA.
   * blrmStats: with right censored data, C and Dxy now account for the censoring, as in borm and rms::orm.  Previously censored values were treated as exact, so these indexes change for such fits.
   * blrmStats: C and Dxy are now NA, and are not printed, with left or interval censored data, as in borm.
   * blrm, borm: statistics that are not finite are no longer printed as 'NaN [NA, NA]'; they are omitted.

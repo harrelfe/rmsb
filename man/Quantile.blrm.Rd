@@ -24,7 +24,7 @@
 an R function
 }
 \description{
-Creates a function to turn a posterior summarized linear predictor lp (e.g. using posterior mean of intercepts and slopes) computed at the reference intercept into e.g. an estimate of a quantile of Y using the posterior mean of all the intercepts.  \code{lptau} must be provided when call the created function if the model is a partial proportional odds model.
+Creates a function to turn a posterior summarized linear predictor lp (e.g. using posterior mean of intercepts and slopes) computed at the reference intercept into e.g. an estimate of a quantile of Y using the posterior mean of all the intercepts.  \code{lptau} must be provided when call the created function if the model is a partial proportional odds model.  The created function has an argument \code{method}, with the same meaning as in \code{\link[rms:Quantile.orm]{rms::Quantile.orm()}}: \code{"interpolated"} (the default) or \code{"discrete"} (the smallest Y value whose cumulative probability is at least \code{q}).
 }
 \author{
 Frank Harrell

@@ -1689,13 +1689,19 @@ bormPredictYde <- function(object, ..., Zmatrix = TRUE, zcppo = TRUE,
       pfam    <- rms::probabilityFamilies[[object$family]]
       inverse <- eval(pfam[2])
       nq <- length(q)
+# Claude Sonnet 5.6 High 2026-12-28          2 lines
       R  <- array(NA_real_, dim = c(n, ndraws, nq))
+      rise <- matrix(NA_real_, n, ndraws)
       for (d in 1 : ndraws) {
         Tau_d   <- matrix(draws[d, taunam], nrow = qyde, ncol = myde)
         ZTau_d  <- (Z %*% Tau_d) %*% t(ytransmat_cut)              # n x k
         lp_full <- sweep(ZTau_d, 2, draws[d, alphaname], "+") + Xbeta[, d]
-        R[, d, ] <- bormYdeInvertP(cumprob(lp_full), q, values, method, cumprob, inverse)
+# Claude Sonnet 5.6 High 2026-12-28          4 lines
+        mp       <- yqMonoProbs(cumprob(lp_full))
+        rise[, d] <- mp$rise
+        R[, d, ] <- bormYdeInvertP(mp$P, q, values, method, cumprob, inverse)
       }
+      yqMonoWarn(rise, 'observation-by-posterior-draw curves')
       if (posterior.summary == "all") {
         if (nq == 1) return(t(R[, , 1]))
         return(aperm(R, c(2, 1, 3)))
@@ -2363,6 +2369,48 @@ bormYdeMean <- function(object, codes = FALSE) {
   }
 }
 
+##' Monotone Rearrangement of Exceedance Probabilities Before Quantile Estimation
+##'
+##' With y-dependent effects `Prob(Y>=y|X)` can increase with `y`.  Sorting
+##' the probabilities into decreasing order (Chernozhukov, Fernandez-Val, and
+##' Galichon, 2010) makes quantiles well defined and leaves monotonic curves
+##' unchanged.  `yqMonoWarn()` issues one warning about curves whose total
+##' increase exceeds `getOption('rms.nonmono.tol', 0.01)`.
+##' @param P matrix with one distribution per row, `Prob(Y>=y)` in columns
+##' @param rise total increase for each distribution
+##' @param unit what a row is, for the warning message
+##' @noRd
+# Claude Sonnet 5.6 High 2026-12-28          15 lines
+yqMonoProbs <- function(P) {
+  k    <- ncol(P)
+  rise <- numeric(nrow(P))
+  if(k > 1) {
+    d <- P[, -1, drop=FALSE] - P[, -k, drop=FALSE]
+    d[d < 0] <- 0
+    rise <- rowSums(d)
+    i <- which(rise > 0)
+    if(length(i)) {
+      Q      <- P[i, , drop=FALSE]
+      P[i, ] <- matrix(Q[order(row(Q), -Q)], length(i), k, byrow=TRUE)
+    }
+  }
+  list(P=P, rise=rise)
+}
+
+# Claude Sonnet 5.6 High 2026-12-28          12 lines
+yqMonoWarn <- function(rise, unit) {
+  tol  <- getOption('rms.nonmono.tol', 0.01)
+  rise <- rise[! is.na(rise)]
+  big  <- rise[rise > tol]
+  if(length(big))
+    warning(sprintf(paste0('Prob(Y>=y) increased with y (negative cell probabilities) by a total of more than %g in ',
+                           '%d of %d %s (%.1f%%); median total increase %.3g, maximum %.3g. ',
+                           'Quantiles were computed after sorting the probabilities into decreasing order.'),
+                    tol, length(big), length(rise), unit, 100 * length(big) / length(rise),
+                    median(big), max(big)), call.=FALSE)
+  invisible()
+}
+
 ##' Invert a Cumulative-Probability Curve to Quantile Values
 ##'
 ##' Internal helper, factored out of what was originally `bormYdeQuantile()`'s
@@ -2385,28 +2433,29 @@ bormYdeMean <- function(object, codes = FALSE) {
 ##' @author Frank Harrell
 ##' @noRd
 bormYdeInvertP <- function(P, q, values, method, cumprob, inverse) {
+  # Claude Sonnet 5.6 High 2026-12-28          25 lines
   if (! is.matrix(P)) P <- matrix(P, nrow = 1)
-  n  <- nrow(P)
-  ns <- ncol(P)
-  nq <- length(q)
-  out <- matrix(NA_real_, n, nq)
-  if (method == 'interpolated') {
-    cp <- cbind(P, 0)
-    m.yvals <- matrix(NA, nrow = n, ncol = ns + 2)
-    for (j in 1 : n) {
-      ws <- c(0, (cp[j, -ns-1] - cp[j, 1]) / (cp[j, ns] - cp[j, 1]), 1)
-      m.yvals[j,] <- (1 - ws) * c(values[1], values) + ws * c(values, values[ns + 1])
-    }
-    for (qi in 1 : nq)
-      out[, qi] <- sapply(1 : n,
-                 function(i) approx(c(1, cp[i,]), m.yvals[i,],
-                                    xout = cumprob(inverse(1 - q[qi])), rule = 2)$y)
-  } else {
-    m.cdf <- cbind(1 - P, 1)
-    for (qi in 1 : nq) {
-      id <- apply(m.cdf, 1, FUN = function(x) {min(which(x >= q[qi]))[1]})
-      out[, qi] <- values[id]
-    }
+  out  <- matrix(NA_real_, nrow(P), length(q))
+  rows <- which(!is.na(rowSums(P)))
+  m    <- length(rows)
+  if (! m) return(out)
+  P <- cbind(1, P[rows, , drop = FALSE], 0)
+  k <- ncol(P) - 1
+  if (method == 'discrete') {
+    cdf <- 1 - P[, -1, drop = FALSE]
+    for (qi in seq_along(q))
+      out[rows, qi] <- values[max.col(cdf >= q[qi], ties.method = 'first')]
+    return(out)
+  }
+# Claude Sonnet 5.6 High 2026-12-28          2 lines
+  ## Callers pass monotonic curves, from yqMonoProbs()
+  mono  <- TRUE
+  prob  <- function(pos) P[cbind(seq_len(m), pos)]
+  curve <- function(i) P[i, -1]
+  for (qi in seq_along(q)) {
+    tp <- cumprob(inverse(1 - q[qi]))
+    out[rows, qi] <- ordQuantileInterp(tp, values, k, prob, rowSums(P > tp),
+                                       mono, curve, P)
   }
   out
 }

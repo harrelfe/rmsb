@@ -1788,9 +1788,77 @@ meanTmax <- function(values, tmax) {
   values
 }
 
+##' Interpolated Quantiles for Many Ordinal Distributions at Once
+##'
+##' Internal helper for [Quantile.blrm()] and `bormYdeInvertP()`, giving the
+##' same estimates as the default method of [rms::Quantile.orm()].  Position
+##' `pos` of a distribution is element `pos` of `c(1, P, 0)`, where `P` is
+##' Prob(Y >= y) for all levels of y after the first.
+##' @param tp target exceedance probability (scalar)
+##' @param values the `k` values of Y
+##' @param k number of levels of Y
+##' @param prob function of a vector of positions, one per distribution,
+##'   returning their probabilities
+##' @param nabove for each distribution, the number of positions with
+##'   probability above `tp`
+##' @param mono `TRUE`, or a logical vector flagging non-increasing `P`
+##' @param curve function of `i` returning `c(P, 0)` for distribution `i`
+##' @param P matrix whose rows are `c(1, P, 0)`, needed only if any `mono`
+##'   is `FALSE`
+##' @return vector of quantiles
+##' @author Frank Harrell
+##' @noRd
+# Claude Sonnet 5.6 High 2026-12-28          45 lines
+ordQuantileInterp <- function(tp, values, k, prob, nabove, mono, curve, P = NULL) {
+  m   <- length(nabove)
+  p1  <- prob(rep(2, m))
+  pns <- prob(rep(k, m))
+  ## Y value paired with position pos
+  node <- function(pos) {
+    w <- (prob(pos) - p1) / (pns - p1)
+    w[pos == 1] <- 0
+    w[pos == k + 1] <- 1
+    (1 - w) * values[pmax(pos - 1, 1)] + w * values[pmin(pos, k)]
+  }
+  i1 <- pmin(pmax(nabove, 1), k)
+  i2 <- i1 + 1
+  ## Non-monotonic P: approx() sorts the points, so it interpolates between
+  ## the smallest probability above tp and the largest one not above it
+  bad <- if (isTRUE(all(mono))) integer(0) else which(!mono)
+  if (length(bad)) {
+    Q  <- P[bad, , drop = FALSE]
+    up <- -Q
+    up[Q <= tp] <- -Inf
+    i1[bad] <- max.col(up, ties.method = "first")
+    dn <- Q
+    dn[Q > tp] <- -Inf
+    i2[bad] <- max.col(dn, ties.method = "first")
+  }
+  x1 <- prob(i1)
+  x2 <- prob(i2)
+  y2 <- node(i2)
+  z  <- y2 + (node(i1) - y2) * ((tp - x2) / (x1 - x2))
+  ## Distributions with tied or non-monotonic probabilities: use approx() as
+  ## rms does
+  untied <- (i1 == 1 | prob(pmax(i1 - 1, 1)) != x1) &
+    (i2 == k + 1 | prob(pmin(i2 + 1, k + 1)) != x2)
+  if (length(bad)) {
+    untied[bad] <- rowSums(Q == x1[bad]) == 1 & rowSums(Q == x2[bad]) == 1 &
+      pns[bad] != p1[bad]
+  }
+  simple <- x1 > tp & x2 <= tp & untied & !is.na(z)
+  for (i in which(!simple)) {
+    cp <- curve(i)
+    ws <- c(0, (cp[-k] - cp[1]) / (cp[k - 1] - cp[1]), 1)
+    yi <- (1 - ws) * c(values[1], values) + ws * c(values, values[k])
+    z[i] <- approx(c(1, cp), yi, xout = tp, rule = 2)$y
+  }
+  z
+}
+
 ##' Function Generator for Quantiles of Y for [blrm()]
 ##'
-##' Creates a function to turn a posterior summarized linear predictor lp (e.g. using posterior mean of intercepts and slopes) computed at the reference intercept into e.g. an estimate of a quantile of Y using the posterior mean of all the intercepts.  `lptau` must be provided when call the created function if the model is a partial proportional odds model.
+##' Creates a function to turn a posterior summarized linear predictor lp (e.g. using posterior mean of intercepts and slopes) computed at the reference intercept into e.g. an estimate of a quantile of Y using the posterior mean of all the intercepts.  `lptau` must be provided when call the created function if the model is a partial proportional odds model.  The created function has an argument `method`, with the same meaning as in [rms::Quantile.orm()]: `"interpolated"` (the default) or `"discrete"` (the smallest Y value whose cumulative probability is at least `q`).
 ##' @param object a [blrm()] fit
 ##' @param codes if `TRUE`, use the integer codes \eqn{1,2,\ldots,k} for the \eqn{k}-level response in computing the quantile
 ##' @param posterior.summary defaults to posterior mean; may also specify `"median"` or (as of 2026-12-22) `"pMedian"` for the Hodges-Lehmann pseudomedian -- the median of all pairwise averages of the posterior draws, computed efficiently by [Hmisc::pMedian()] rather than by forming all pairs -- which is highly robust to outlying draws while being almost as efficient as the mean.  Must be consistent with the summary used when creating `lp`.
@@ -1816,57 +1884,124 @@ Quantile.blrm <- function(object, codes = FALSE,
   cof <- coef(object, stat = posterior.summary)
   intercepts <- cof[1:ns]
 
+  # Claude Sonnet 5.6 High 2026-12-28          109 lines
   f <- function(q = .5, lp = numeric(0), lptau = numeric(0),
                 intercepts = numeric(0), ylevels = numeric(0), codes = FALSE,
                 interceptRef = integer(0), cppo = NULL,
-                cumprob = NULL, inverse = NULL) {
+                cumprob = NULL, inverse = NULL,
+                method = c("interpolated", "discrete")) {
+    method <- match.arg(method)
+    n  <- length(lp)
+    ns <- length(intercepts)
+    ppo <- length(lptau) > 0
+    if (ppo) {
+      if (length(lptau) != n) stop("lp and lptau must have the same length")
+      ## cppo is a function of Y, so evaluate it before codes are substituted
+      yv <- suppressWarnings(as.numeric(ylevels))
+      cppos <- cppo(if (any(is.na(yv))) ylevels[-1] else yv[-1])
+    }
     if (codes) {
-      ylevels <- 1:length(ylevels)
+      values <- seq_along(ylevels)
     } else {
-      ylevels <- as.numeric(ylevels)
-      if (any(is.na(ylevels))) {
+      values <- as.numeric(ylevels)
+      if (any(is.na(values))) {
         stop("values of response levels must be numeric when codes=FALSE")
       }
     }
 
-    ## Solve inverse(1 - q) = a + xb; inverse(1 - q) - xb = a
-    ## Shift intercepts to left one position because quantile
-    ## is such that Prob(Y <= y) = q whereas model is stated in
-    ## Prob(Y >= y)
+    ## Same estimators as rms::Quantile.orm.  Observations are processed
+    ## together because this function is called once per posterior draw by
+    ## predict() and Predict().  Under proportional odds the probabilities
+    ## are monotonic in the intercepts, so only the few surrounding the
+    ## quantile are computed.  Otherwise all of them are, in blocks to
+    ## limit memory
     lp <- lp - intercepts[interceptRef]
-
-    if (length(lptau)) {
-      ## Don't know how to handle this over all observations
-      ## Do for one observation at a time
-      cppos <- cppo(ylevels[-1])
-      n <- length(lptau)
-      quant <- numeric(n)
-      for (i in 1:length(lptau)) {
-        ints <- intercepts + cppos * lptau[i]
-        quant[i] <- approx(c(cumprob(ints + lp[i]), 0), ylevels,
-          xout = 1 - q, rule = 2
-        )$y
+    k  <- ns + 1
+    tp <- cumprob(inverse(1 - q))
+    quant <- matrix(NA_real_, n, length(q))
+    lookup <- !ppo && isFALSE(is.unsorted(-intercepts)) &&
+      isTRUE(all(q >= 0 & q <= 1))
+    block <- if (lookup) max(1, n) else max(1, floor(1e6 / k))
+    for (rows in split(seq_len(n), ceiling(seq_len(n) / block))) {
+      m  <- length(rows)
+      if (lookup) {
+        rows <- rows[!is.na(lp[rows])]
+        m    <- length(rows)
+        if (!m) next
+        x  <- unname(lp[rows])
+        a1 <- unname(intercepts)
+        ## Value in position pos of c(1, Prob(Y >= y) for y after first, 0)
+        prob <- function(pos) {
+          p <- as.numeric(pos == 1)
+          i <- pos > 1 & pos <= k
+          p[i] <- cumprob(a1[pos[i] - 1] + x[i])
+          p
+        }
+        ## Number of intercepts whose probability satisfies above(), where
+        ## above(p) is p > target apart from rounding
+        count <- function(target, above) {
+          h <- findInterval(x - inverse(target), -a1, left.open = TRUE)
+          repeat {
+            i <- which(h > 0)
+            i <- i[!above(cumprob(a1[h[i]] + x[i]))]
+            if (!length(i)) break
+            h[i] <- h[i] - 1L
+          }
+          repeat {
+            i <- which(h < ns)
+            i <- i[above(cumprob(a1[h[i] + 1L] + x[i]))]
+            if (!length(i)) break
+            h[i] <- h[i] + 1L
+          }
+          h
+        }
+      } else {
+        lb <- matrix(intercepts, m, ns, byrow = TRUE) + unname(lp[rows])
+        if (ppo) lb <- lb + outer(unname(lptau[rows]), unname(cppos))
+        good <- !is.na(rowSums(lb))
+        rows <- rows[good]
+        lb   <- lb[good, , drop = FALSE]
+        m    <- length(rows)
+        if (!m) next
+        ## Prob(Y >= y) for all k levels of y, followed by 0
+        P <- cbind(1, matrix(cumprob(lb), m), 0)
+        prob <- function(pos) P[cbind(seq_len(m), pos)]
       }
-    } else {
-      ## Interpolation on linear predictors scale:
-      ## z <- approx(c(intercepts, -1e100), values,
-      ##             xout=inverse(1 - q) - lp, rule=2)$y
-      ## Interpolation approximately on Y scale:
-      lpm <- mean(lp, na.rm = TRUE)
-      quant <- approx(c(cumprob(intercepts + lpm), 0), ylevels,
-        xout = cumprob(inverse(1 - q) - lp + lpm), rule = 2
-      )$y
+      if (method == "discrete") {
+        for (j in seq_along(q)) {
+          quant[rows, j] <- if (lookup) {
+            values[count(1 - q[j], function(p) 1 - p < q[j]) + 1L]
+          } else {
+            cdf <- 1 - P[, -1, drop = FALSE]
+            values[max.col(cdf >= q[j], ties.method = "first")]
+          }
+        }
+        next
+      }
+      mono <- if (lookup) TRUE else
+        rowSums(P[, -1, drop = FALSE] > P[, -(k + 1), drop = FALSE]) == 0
+      curve <- if (lookup) function(i) c(cumprob(a1 + x[i]), 0)
+               else function(i) P[i, -1]
+      for (j in seq_along(q)) {
+        nabove <- if (lookup) (1 > tp[j]) + count(tp[j], function(p) p > tp[j])
+                  else rowSums(P > tp[j])
+        quant[rows, j] <- ordQuantileInterp(tp[j], values, k, prob, nabove,
+                                            mono, curve, if (!lookup) P)
+      }
     }
-    names(quant) <- names(lp)
+    if (length(q) == 1) return(setNames(quant[, 1], names(lp)))
+    if (n == 1) return(quant[1, ])
+    rownames(quant) <- names(lp)
     quant
   }
-  trans <- object$trans
+  ir <- object$interceptRef
+  if (!length(ir)) ir <- 1
   formals(f) <- list(
     q = .5, lp = numeric(0), lptau = numeric(0),
     intercepts = intercepts,
     ylevels = object$ylevels, codes = codes,
-    interceptRef = object$interceptRef,
-    cppo = object$cppo, cumprob = cumprob, inverse = inverse
+    interceptRef = ir,
+    cppo = object$cppo, cumprob = cumprob, inverse = inverse, method = c("interpolated", "discrete")
   )
   f
 }

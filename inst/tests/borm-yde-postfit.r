@@ -49,7 +49,8 @@ chk(identical(Survival(g)(times=10, newdata=nd), s0),   'Survival on cache-hit f
 
 # The cache is keyed by backend: an rstan fit is not reused for cmdstan
 if(requireNamespace('cmdstanr', quietly=TRUE) &&
-   length(try(cmdstanr::cmdstan_path(), silent=TRUE))) {
+# Claude Sonnet 5.6 High 2026-12-28          1 line
+   ! inherits(try(cmdstanr::cmdstan_path(), silent=TRUE), 'try-error')) {
   h <- borm(y ~ x1 + x2 + x3, yde = ~ x2, ytrans=yt, data=d, backend='cmdstan',
             sampling.args=list(seed=1), file=tf)
   chk(h$backend == 'cmdstan', 'file= cache not reused across backends')
