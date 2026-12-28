@@ -1,5 +1,5 @@
 Changes for 2.1-0 (2026-12-28)
-  * borm(): new argument monotone (default FALSE).  monotone=TRUE forces Prob(Y>=y) to be non-increasing in y in every posterior draw of a fit with y-dependent effects (yde), by reparameterizing the intercepts; no draws are discarded.  ormcon.stan changed, so the package must be rebuilt.
+  * borm(): new argument monotone (default FALSE).  monotone=TRUE forces Prob(Y>=y) to be non-increasing in y in every posterior draw of a fit with y-dependent effects (yde), by reparameterizing the intercepts; no draws are discarded.  ormcon.stan changed.
   * print.borm() now reports the number of censored observations, by type (L, R, I), as rms::print.orm() does.
   * Quantiles for borm() fits with y-dependent effects: each posterior draw's Prob(Y>=y) is first sorted into decreasing order, since it can increase with y. One warning reports how often and by how much (threshold options(rms.nonmono.tol=0.01)).
   * borm with yde: quantiles for observations with a missing predictor are now NA.  Previously a number was returned.
