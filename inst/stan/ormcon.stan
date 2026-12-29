@@ -427,6 +427,8 @@ data {
   matrix[nv, q] Zv;                   // those settings, on the same scale as Z
   vector<lower = 0>[mono ? k - 2 : 0] gap0;  // typical intercept spacing (helps initial values)
   int<lower = 0, upper = 1> ujac;     // 1 when sampling, 0 when optimizing
+  // Claude Sonnet 5.6 High 2026-12-29          1 line
+  int<lower = 0, upper = 1> infoprior;  // 1: information prior for alpha, 0: Dirichlet
 
   int<lower = 0> cn2;
   matrix[cn2, p + q * m] C2;
@@ -615,7 +617,39 @@ model {
   }
   target += log_lik;
   // Claude Sonnet 5.6 High 2026-12-28          15 lines
-  if (mono == 0) target += dirichlet_lpdf(pi[1] | rep_vector(conc, k));
+  // Claude Sonnet 5.6 High 2026-12-29          32 lines
+  if (infoprior == 1) {
+    // aprior='information': the prior density of alpha is the square root of
+    // det J, J = sum over observations of the outer product of the
+    // observation's score for alpha.  An observation involves at most two
+    // adjacent intercepts, so J is tridiagonal.  It is positive definite for
+    // every link.  Omitted when optimizing, so that modes are MLEs
+    if (ujac == 1) {
+      vector[k - 1] D = rep_vector(0, k - 1);     // diagonal of J
+      vector[k - 1] O = rep_vector(0, k - 1);     // O[j] is J[j, j+1]
+      for (n in 1:N) {
+        real e = lp[n] + gamma_eta[n];
+        real r1 = exp(logdens_link(link, alpha[ia[n]] + e + ydeterm1[n]) - log_lik[n]);
+        D[ia[n]] += square(r1);
+        if (ia2[n] > 0) {
+          real r2 = exp(logdens_link(link, alpha[ia2[n]] + e + ydeterm2[n]) - log_lik[n]);
+          D[ia2[n]] += square(r2);
+          O[ia[n]]  -= r1 * r2;
+        }
+      }
+      // log determinant of a tridiagonal matrix from its LDL' pivots
+      real piv = D[1];
+      target += 0.5 * log(piv);
+      for (j in 2:(k - 1)) {
+        piv = D[j] - square(O[j - 1]) / piv;
+        target += 0.5 * log(piv);
+      }
+      // change of variables from alpha to the sampled parameters
+      if (mono == 1) target += sum(u);
+      else for (j in 1:(k - 1)) target += -logdens_link(link, alpha[j]);
+    }
+  }
+  else if (mono == 0) target += dirichlet_lpdf(pi[1] | rep_vector(conc, k));
   else {
     // the same Dirichlet prior on the implied cell probabilities
     real lp_pi = logS_link(link, alpha[1]) + logF_link(link, alpha[k - 1]);

@@ -6,22 +6,22 @@
 ##'
 ##' The primary source of examples for `borm()`, including y-dependent effects and priors on them through `npcontrast`, is <https://hbiostat.org/R/examples/blrm/borms.html>.  The methodology for y-dependent effects is described in Harrell (2026); see References.
 ##'
-##' The Stan code internally uses a Dirichlet prior on the multinomial (category) probabilities at the predictor means, inducing a prior for the intercepts, exactly as [blrm()]'s own default (`iprior=0`) does -- `borm()` does not offer `blrm()`'s other two intercept-prior choices, since simulations showed they slow sampling badly once the number of distinct Y values is large, the regime `borm()` is specifically meant for.  Likewise, no data-dependent conditionals appear in the Stan code at all: censoring is handled entirely through subscripts precomputed once in R by [rms::ormIdx()] (the same routine [rms::orm.fit()] uses), not through per-observation branching in Stan.
+##' Two priors for the intercepts are available through the `aprior` argument. Without `yde` the default is a Dirichlet prior on the multinomial (category) probabilities at the predictor means, inducing a prior for the intercepts, exactly as [blrm()]'s own default (`iprior=0`) does. With `yde` the default is the `'information'` prior, because the Dirichlet prior can shrink the Y-dependent effects when Y has many distinct values. `borm()` does not offer `blrm()`'s other two intercept-prior choices, since simulations showed they slow sampling badly once the number of distinct Y values is large, the regime `borm()` is specifically meant for.  Likewise, no data-dependent conditionals appear in the Stan code at all: censoring is handled entirely through subscripts precomputed once in R by [rms::ormIdx()] (the same routine [rms::orm.fit()] uses), not through per-observation branching in Stan.
 ##'
 ##' Design matrix columns are centered and QR-orthogonalized (via `rmsb`'s internal `selectedQr()`, the identical mechanism [blrm()] uses) before being handed to the Stan code, so that highly collinear columns do not hinder posterior sampling; **this transformation is done entirely in R, not in the Stan code**, which receives and fits `beta` on the already-transformed scale and knows nothing of the original covariate scale. Parameters are transformed back to the original data scale before being returned. Stan diagnostic output (e.g. from [stanDx()] or [stanGet()]) will show intercepts and coefficients on the centered/QR-transformed scale; everything `borm()` itself returns and prints is on the original, uncentered scale.
 ##'
 ##' As with [blrm()], priors on regression coefficients (`beta`) are specified through contrasts, via `pcontrast`, rather than directly; see [blrm()]'s own documentation for the full `pcontrast` syntax, which `borm()` reuses unchanged (contrasts on `beta` alone). `tau` (the `yde` coefficient matrix, present only when `yde`/`ytrans` are given) has no prior by default (`tausd=Inf`), just as `beta` has none when `pcontrast` is not given; a finite `tausd` gives `normal(0, tausd)` independently on every entry, and giving `npcontrast` makes `borm()` ignore `tausd` altogether, so that `npcontrast` is then the only source of priors on `tau` (entries of `tau` not involved in any contrast then have flat, improper priors). Unlike `blrm()`'s own `npcontrast` (which can only reference `tau`), `borm()`'s `npcontrast` can reference `beta`, `tau`, or both in the same contrast, since a Y-dependent effect is a combination of the two (`beta_j + Z_j . tau . ytransmat[y,]`, the effect of predictor `j` at Y value `y`). Each named predictor-setting list in `npcontrast` may include `ycut`, the Y value at which to evaluate that setting's `tau` contribution (see `pcontrast`'s own documentation for the general named-setting-list/`contrast=expression()` syntax, which is otherwise identical); a setting with no `ycut` contributes a pure-`beta` row, letting simple contrasts reduce to exactly the pure-`beta` or pure-`tau` case with no special syntax -- e.g. two settings sharing the same covariate values but different `ycut` have their `beta` parts cancel exactly in a difference, giving a contrast purely on the Y-dependent effect.
 ##'
-##' With y-dependent effects, an unconstrained fit can give a `Prob(Y >= y)` that increases with `y`, i.e., negative cell probabilities, because the likelihood involves only the cells that were observed.  `monotone=TRUE` rules this out.  `Prob(Y >= y)` is non-increasing at `yde` covariate settings `z` when `alpha_j - alpha_{j+1} >= z' tau (g(y_{j+2}) - g(y_{j+1}))` for each pair of adjacent intercepts, where `g` is `ytrans`.  No draws are rejected or discarded: the Stan code samples a middle intercept and unconstrained quantities that set how far each gap between intercepts exceeds its smallest allowed value, so that every draw satisfies the constraint.  The prior is the usual Dirichlet prior on the cell probabilities and the usual prior on `tau`, jointly restricted to the region satisfying the constraint.  The constraint is imposed at the observed levels of Y and at the distinct `yde` covariate settings in the data (for a single `yde` column, at its minimum and maximum, which suffices).  Predictions at settings outside that range, or at `ycut` values that are not observed levels, are not guaranteed to be monotonic.  The constraint does not make a poorly chosen `ytrans` fit well.
+##' With y-dependent effects, an unconstrained fit can give a `Prob(Y >= y)` that increases with `y`, i.e., negative cell probabilities, because the likelihood involves only the cells that were observed.  `monotone=TRUE` rules this out.  `Prob(Y >= y)` is non-increasing at `yde` covariate settings `z` when `alpha_j - alpha_{j+1} >= z' tau (g(y_{j+2}) - g(y_{j+1}))` for each pair of adjacent intercepts, where `g` is `ytrans`.  No draws are rejected or discarded: the Stan code samples a middle intercept and unconstrained quantities that set how far each gap between intercepts exceeds its smallest allowed value, so that every draw satisfies the constraint.  The prior is the intercept prior chosen by `aprior` and the usual prior on `tau`, jointly restricted to the region satisfying the constraint.  The constraint is imposed at the observed levels of Y and at the distinct `yde` covariate settings in the data (for a single `yde` column, at its minimum and maximum, which suffices).  Predictions at settings outside that range, or at `ycut` values that are not observed levels, are not guaranteed to be monotonic.  The constraint does not make a poorly chosen `ytrans` fit well.
 ##'
-##' When `yde` is used and Y has many distinct values, group Y so that each level has at least a given number of observations, e.g. `y <- Hmisc::cutGn(y, m=10)`.  Choose this as an absolute number of observations per level, not as a fraction of the sample size.  Also specify `monotone=TRUE` to prevent the out-of-order cumulative probabilities that binning leaves behind and to lower the number of posterior sampling divergences.  Do not use `monotone=TRUE` with an ungrouped continuous Y: the prior, restricted to the monotone region, can then shrink `tau` and `beta` nearly to zero.
+##' When `yde` is used and Y has many distinct values, group Y so that each level has at least a given number of observations, e.g. `y <- Hmisc::cutGn(y, m=10)`.  Choose this as an absolute number of observations per level, not as a fraction of the sample size.  A warning is issued if the median number of observations per level of Y is below 5.  Keep the default `monotone=TRUE` to prevent the out-of-order cumulative probabilities that binning leaves behind and to lower the number of posterior sampling divergences.  Binning is needed with either choice of `aprior`.  With an ungrouped continuous Y and `monotone=TRUE`, the posterior for `tau` and `beta` can shrink nearly to zero, and with `aprior='information'` and `monotone=FALSE` the chains may not mix.  In simulations with `aprior='information'` and `monotone=FALSE`, many transitions diverged even with 10 observations per level, so keep `monotone=TRUE` with that prior.
 ##'
 ##' This approach differs from that of McKinley, Morters, and Wood (2015; see References), who also guarantee stochastic ordering over a finite range of the predictors:
 ##'
 ##' * They use non-proportional odds models with separate slopes at each cut-point, whereas `borm()` uses y-dependent effects with a shape chosen by the user, `z' tau g(y)`.
 ##' * They update one parameter at a time using random-walk proposals bounded by neighboring parameters, whereas `borm()` reparameterizes the model so that Hamiltonian Monte Carlo updates all parameters jointly in an unconstrained space.
 ##' * With several predictors they bound each predictor separately by its observed range, which covers every corner of the box formed by those ranges, whereas `borm()` constrains only the observed covariate combinations, which is less restrictive.
-##' * Their prior for a cut-point is a normal distribution truncated below at a bound that depends on the previous cut-point and the slopes, whereas `borm()` jointly truncates its Dirichlet and `tau` priors.
+##' * Their prior for a cut-point is a normal distribution truncated below at a bound that depends on the previous cut-point and the slopes, whereas `borm()` jointly truncates its intercept and `tau` priors.
 ##' * They use reversible-jump MCMC to choose between proportional and non-proportional odds and to select variables, which `borm()` does not do.
 ##'
 ##' `borm()` implements a single-level hierarchical random intercept for repeated-measures/clustered data via `cluster()` in the model formula, exactly as [blrm()] does, and additionally implements the dual-sigma `mix_re` extension to that random intercept (from `orm.rfit()`, `rms`'s internal, undocumented random-intercept fitter) via a `mix_re()` term in the formula (used together with `cluster()`), exactly as [rms::orm()] does -- see [rms::orm.fit()]'s own documentation, under `mre`, for the full statistical description of this extension. `mix_re` is not a `borm()` argument; it is extracted from the formula the same way `cluster` is.
@@ -41,7 +41,7 @@
 ##' @param na.action default is `na.delete` to remove missings and report on them
 ##' @param family a character value specifying the distribution family, corresponding to logistic (the default), probit, loglog (`exp(-exp(-x))`; extreme value type I/Gumbel maximum), cloglog (`1-exp(-exp(x))`; Gumbel minimum), and cauchit (Cauchy) link functions for `Prob[Y >= y | X]`, matching [rms::orm()]'s own `family` argument exactly
 ##' @param tausd the prior SD for a `normal(0, tausd)` prior placed independently on every entry of `tau`, the `yde` coefficient matrix (one row per `yde` predictor, one column per `ytrans` column). The default, `Inf`, means no prior on `tau`: a flat, improper prior, so the data must make the posterior proper, which is not guaranteed in sparse designs (e.g., when a predictor setting has no observations at some Y value). `tausd` is ignored when `yde`/`ytrans` are not given and also when `npcontrast` is given, in which case `npcontrast` is the only source of priors on `tau`. A finite `tausd` is specified on a RAW, interpretable, dataset-invariant basis -- one unit of a `yde` predictor, one SD of `ytrans(y)` over the observed Y values -- not on the internal (QR-rotated, further-scaled) basis `tau` is actually sampled on; `borm()` converts it internally. This matters because the OLD convention (applying `tausd` directly as the internal SD) was not portable across datasets: the same number implied a very different effective prior depending on `y`'s own raw units, confirmed directly by comparing datasets with `y` on scales differing by 100-fold. A finite value such as 10 (the former default) is a round, moderate choice on this new basis, clear of the (robustly confirmed) region below about 1 where `tau` gets visibly shrunk toward 0 -- it is NOT the result of tuning against NUTS sampling efficiency (leapfrog/treedepth counts): those were found, on closer inspection, to be chaotically sensitive to `tausd` at a resolution far finer than any such tuning could resolve (confirmed directly: a 0.001% change in `tausd` swung total leapfrog steps between roughly 200,000 and 350,000, reproducibly), so no specific number can honestly be presented as minimizing them. For `qyde=1` (every case validated here) the raw-to-internal conversion is exact; for more than one `yde` predictor it uses a reasonable but not independently validated generalization (see the code comment at its computation).
-##' @param conc the Dirichlet distribution concentration parameter for the prior distribution of cell probabilities at covariate means, with the same default as [blrm()]'s own `conc` argument: the reciprocal of 0.8 + 0.35 max(k, 3) where k is the number of Y categories. For optimizing, the concentration parameter is always 1.0, to obtain results close to the MLE for providing the posterior mode.
+##' @param conc the Dirichlet distribution concentration parameter for the prior distribution of cell probabilities at covariate means, used when `aprior='dirichlet'`, with the same default as [blrm()]'s own `conc` argument: the reciprocal of 0.8 + 0.35 max(k, 3) where k is the number of Y categories. For optimizing, the concentration parameter is always 1.0, to obtain results close to the MLE for providing the posterior mode.
 ##' @param psigma defaults to 1 for a half-t distribution with 4 d.f., location parameter `rsdmean` and scale parameter `rsdsd`, for the random-intercept SD (or, when `mix_re` is used, for `sigma1`). Set `psigma=2` to use the exponential distribution instead.
 ##' @param rsdmean the assumed mean of the prior distribution of the random-intercept SD (or of `sigma1` when `mix_re` is used). When `psigma=2` this is the mean of an exponential distribution and defaults to 1. When `psigma=1` this is the mean of the half-t distribution and defaults to zero.
 ##' @param rsdsd applies only to `psigma=1` and is the scale parameter for the half-t distribution for the random-intercept SD (or `sigma1`), defaulting to 1. When `mix_re` is used, `rsdsd` is also reused, regardless of `psigma`, as the scale of a `normal(0, rsdsd)` prior for `sigma2` (which, unlike `sigma1`, may be negative) -- a reasonable default rather than something `orm.rfit()` (rms internal) itself specifies, since that function is a pure MLE with no prior on `sigma2` at all.
@@ -66,10 +66,17 @@
 ##' @param sampling.args a list containing parameters to pass to [rstan::sampling()], to the `cmdstanr` `sample` function, or to `stanli::sample_model()`, other than `iter, warmup, chains, refresh, init`, which are already arguments to `borm`. For `backend='stanli'` the `rstan`/`cmdstanr` names `adapt_delta`, `max_treedepth` (also inside `control=list()`), `stepsize`, and `cores` are translated to `stanli`'s `delta`, `max_depth`, `step_size`, and `parallel_chains`; other elements are passed unchanged. A good use of this is `sampling.args=list(seed=3)` to get reproducible sampling. If Stan reports many divergent transitions -- which can happen for near-separated data, e.g. two groups whose Y distributions barely overlap -- try `sampling.args=list(control=list(adapt_delta=0.995, max_treedepth=15))` (for `rstan`; `cmdstanr`'s `sample()` takes `adapt_delta`/`max_treedepth` directly rather than nested in `control`) before concluding the model itself is wrong: in one such case this cut divergent transitions by about 85% with no change to the model or data. This is not `borm()`'s own default because it roughly doubles sampling time on an otherwise well-behaved fit for no benefit (confirmed directly: 2.4x slower, identical zero divergences, on ordinary non-separated data) -- raise it only when you actually see divergence warnings.
 ##' @param showopt set to `TRUE` to show Stan optimizer output
 ##' @param cores_loo number of cores for [loo::loo()]'s own internal Pareto-smoothing computation (passed as its `cores` argument, for both backends). Defaults to `1`, not to the number of cores `options('mc.cores')` may be set to for other purposes (e.g. parallelizing chains), because `loo()` tries to fork the R session whenever `cores > 1`, and forking is unavailable in some environments -- e.g. the Positron IDE -- causing `loo()` to fail with an uninformative "loo failed" warning until that error is actually surfaced. Increase this only when you know forking is safe in your environment.
-##' @param monotone set to `TRUE` to force `Prob(Y >= y)` to be non-increasing in `y` for every posterior draw when `yde`/`ytrans` are given.  The default, `FALSE`, leaves the y-dependent effects unconstrained.  Ignored without `yde`.  See Details.
+##' @param monotone set to `TRUE` to force `Prob(Y >= y)` to be non-increasing in `y` for every posterior draw when `yde`/`ytrans` are given.  The default is `TRUE` when `yde` is given and `FALSE` otherwise; `FALSE` leaves the y-dependent effects unconstrained.  Ignored without `yde`.  See Details.
+##' @param aprior the type of prior distribution for the intercepts. `'dirichlet'` puts a Dirichlet distribution with concentration parameter `conc` on the multinomial (cell) probabilities at the predictor means. `'information'` sets the prior density of the vector of intercepts alpha to the square root of the determinant of J(alpha, beta, tau), the information matrix for alpha computed by the outer-product method (see below); `conc` is then not used. The default is `'information'` when `yde` is given and `'dirichlet'` otherwise. `'information'` cannot be used with interval censoring that spans two or more Y levels.
+##'
+##' The outer-product method, also called the outer product of gradients or BHHH (Berndt, Hall, Hall, and Hausman, 1974) estimator, estimates the information matrix from first derivatives only. Let `u_i` be the score vector for observation `i`, i.e., the vector of first derivatives of its log-likelihood with respect to the intercepts. The estimate is J = sum over i of `u_i u_i'`. Each observation involves at most two adjacent intercepts, so J is tridiagonal and its log determinant is computed in a single pass over the intercepts. Unlike the matrix of negative second derivatives (observed information), J is positive definite for every link whenever each intercept is involved in an observation. The expected value of J is the Fisher information, so the prior resembles the Jeffreys prior for alpha given beta and tau. The prior is computed from the data, so it is not a prior in the strict sense.
+##'
+##' Its purpose is to offset the integration over a large number of intercepts: it approximately removes the factor by which that integration would otherwise change the posterior distribution of beta and tau, leaving something close to their profile likelihood. It does not shrink beta or tau. When optimizing for posterior modes the prior is omitted, so the modes are maximum likelihood estimates.
 ##' @param ... passed to [rstan::optimizing()] or the `cmdstanr` optimizing function. For `backend='stanli'` only `iter` and `seed` are passed to `stanli::optimize_model()`; other arguments are ignored with a warning. `sampling.args` is usually used instead.
 ##' @return an `rms` fit object of class `borm`, `rmsb`, `rms`, closely paralleling [blrm()]'s own return value (see its documentation); also contains `rstan`, `cmdstanr`, or `stanli` sampling results under the name `rstan`.
 ##' @references
+##' Berndt EK, Hall BH, Hall RE, Hausman JA (1974). Estimation and inference in nonlinear structural models. *Annals of Economic and Social Measurement* 3(4):653-665.
+##'
 ##' Harrell FE (2026). Extending Ordinal Regression with Y-Dependent Effects. *Statistical Thinking*. \doi{10.59350/x5a0t-dh905}
 ##'
 ##' McKinley TJ, Morters M, Wood JLN (2015). Bayesian Model Choice in Cumulative Link Ordinal Regression Models. *Bayesian Analysis* 10(1):1-30. \doi{10.1214/14-BA884}
@@ -137,9 +144,15 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
                  inito = "random", inits = inito,
                  standata = FALSE, file = NULL, debug = FALSE,
                  sampling.args = NULL, showopt = FALSE, cores_loo = 1,
-                 monotone = FALSE, ...) {
+                 monotone = length(yde) > 0,
+                 aprior = if (length(yde)) "information" else "dirichlet",
+                 ...) {
   call <- match.call()
   method <- match.arg(method)
+  # Claude Sonnet 5.6 High 2026-12-29          3 lines
+  aprior <- match.arg(aprior, c("dirichlet", "information"))
+  if (aprior == "information" && !missing(conc))
+    warning("conc is ignored when aprior='information'")
   family <- match.arg(family)
   if (length(yde) && !length(ytrans)) stop("ytrans must be given when yde is given")
   if (length(ytrans) && !length(yde)) stop("yde must be given when ytrans is given")
@@ -353,6 +366,13 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
   numy <- ay$freq
   names(numy) <- ylev
 
+  # Claude Sonnet 5.6 High 2026-12-29          5 lines
+  if (qyde > 0 && median(numy) < 5)
+    warning("At least half of the levels of y have fewer than 5 observations.  ",
+            "With many sparse levels, yde effects can be badly shrunken (monotone=TRUE) ",
+            "or sampling can fail (monotone=FALSE).  ",
+            "Consider binning, e.g. y <- cutGn(y, m=10).")
+
   # Claude Sonnet 5 2026-11-16          entire block
   # ytrans's own CENTERING is dropped (ytransmat, the matrix stored in
   # the fit object and used by bormStats()/predict.borm()/bormYdeBT()'s
@@ -559,6 +579,12 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
   y0[is.infinite(a)] <- -1L
   y20[is.infinite(b)] <- kalpha + 1L
   idx <- rms::ormIdx(y0, y20, k = kalpha)
+  # Claude Sonnet 5.6 High 2026-12-29          6 lines
+  # The information matrix is computed as tridiagonal.  An interval that
+  # involves two non-adjacent intercepts would break that
+  if (aprior == "information" && any(idx$ia2 > 0 & idx$ia2 != idx$ia + 1))
+    stop("aprior='information' does not support interval censoring over two or more Y levels; ",
+         "specify aprior='dirichlet'")
 
   # Claude Sonnet 5.5 High 2026-12-25          1 line
   # tauprior=1: normal(0, tausd) on every tau entry. 0: no prior on tau from
@@ -592,6 +618,8 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
     mono = mono, nv = nrow(Zv), Zv = Zv, gap0 = as.array(gap0), ujac = 1L,
     ia = idx$ia, ia2 = idx$ia2, sgn = idx$sgn,
     conc = conc,
+    # Claude Sonnet 5.6 High 2026-12-29          1 line
+    infoprior = as.integer(aprior == "information"),
     cn = 0L, C = array(0., c(0, p)), cmus = array(numeric(0)), csds = array(numeric(0)),
     # Claude Sonnet 5 2026-11-24          3 lines
     # These npcontrast defaults were previously only set later (in the
@@ -1137,6 +1165,8 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
   )
 
   res$conc <- conc
+  # Claude Sonnet 5.6 High 2026-12-29          1 line
+  res$aprior <- aprior
   class(res) <- c("borm", "rmsb", "rms")
   if (length(file)) {
     saveRDS(res, file, compress = "xz")
@@ -2160,7 +2190,10 @@ print.borm <- function(x, dec = 4, coefs = TRUE, intercepts = x$non.slopes < 10,
     title <- paste("Bayesian", famtitle, "Ordinal Regression Model")
   }
   conc <- x[["conc"]]
-  subtitle <- paste(
+  # Claude Sonnet 5.6 High 2026-12-29          6 lines
+  subtitle <- if (identical(x[["aprior"]], "information"))
+    "Information (Score Outer-Product) Prior for Intercepts"
+  else paste(
     "Dirichlet Priors With Concentration Parameter",
     round(conc, 3), "for Intercepts"
   )
