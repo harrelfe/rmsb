@@ -14,7 +14,7 @@
 ##'
 ##' With y-dependent effects, an unconstrained fit can give a `Prob(Y >= y)` that increases with `y`, i.e., negative cell probabilities, because the likelihood involves only the cells that were observed.  `monotone=TRUE` rules this out.  `Prob(Y >= y)` is non-increasing at `yde` covariate settings `z` when `alpha_j - alpha_{j+1} >= z' tau (g(y_{j+2}) - g(y_{j+1}))` for each pair of adjacent intercepts, where `g` is `ytrans`.  No draws are rejected or discarded: the Stan code samples a middle intercept and unconstrained quantities that set how far each gap between intercepts exceeds its smallest allowed value, so that every draw satisfies the constraint.  The prior is the intercept prior chosen by `aprior` and the usual prior on `tau`, jointly restricted to the region satisfying the constraint.  The constraint is imposed at the observed levels of Y and at the distinct `yde` covariate settings in the data (for a single `yde` column, at its minimum and maximum, which suffices).  Predictions at settings outside that range, or at `ycut` values that are not observed levels, are not guaranteed to be monotonic.  The constraint does not make a poorly chosen `ytrans` fit well.
 ##'
-##' When `yde` is used and Y has many distinct values, group Y so that each level has at least a given number of observations, e.g. `y <- Hmisc::cutGn(y, m=10)`.  Choose this as an absolute number of observations per level, not as a fraction of the sample size.  A warning is issued if the median number of observations per level of Y is below 5.  Keep the default `monotone=TRUE` to prevent the out-of-order cumulative probabilities that binning leaves behind and to lower the number of posterior sampling divergences.  Binning is needed with either choice of `aprior`.  With an ungrouped continuous Y and `monotone=TRUE`, the posterior for `tau` and `beta` can shrink nearly to zero, and with `aprior='information'` and `monotone=FALSE` the chains may not mix.  In simulations with `aprior='information'` and `monotone=FALSE`, many transitions diverged even with 10 observations per level, so keep `monotone=TRUE` with that prior.
+##' When `yde` is used and Y has many distinct values, group Y so that each level has at least a given number of observations, e.g. `y <- Hmisc::cutGn(y, m=5)`.  Choose this as an absolute number of observations per level, not as a fraction of the sample size.  With `yde`, `aprior='information'` and `monotone=TRUE` it is still recommended that there be at least 3 observations in each level of Y.  A warning is issued if the median number of observations per level of Y is below 3 when `aprior='information'`, or below 5 when `aprior='dirichlet'`.  Being based on the median, the warning does not check that every level has that many.  Keep the default `monotone=TRUE` to prevent the out-of-order cumulative probabilities that binning leaves behind and to lower the number of posterior sampling divergences.  Binning is needed with either choice of `aprior`.  With an ungrouped continuous Y and `monotone=TRUE`, the posterior for `tau` and `beta` can shrink nearly to zero, and with `aprior='information'` and `monotone=FALSE` the chains may not mix.  In simulations with `aprior='information'` and `monotone=FALSE`, many transitions diverged even with 10 observations per level, so keep `monotone=TRUE` with that prior.
 ##'
 ##' This approach differs from that of McKinley, Morters, and Wood (2015; see References), who also guarantee stochastic ordering over a finite range of the predictors:
 ##'
@@ -63,7 +63,7 @@
 ##' @param standata set to `TRUE` to return the Stan data list and not run the model
 ##' @param debug set to `TRUE` to output timing and progress information to /tmp/debug.txt
 ##' @param file a file name for a `saveRDS`-created file containing or to contain the saved fit object. If `file` is specified and the file does not exist, it will be created right before the fit object is returned, less the large `rstan` object. If the file already exists and its inputs are unchanged, the previously stored fit object is immediately returned and no new calculations are done.
-##' @param sampling.args a list containing parameters to pass to [rstan::sampling()], to the `cmdstanr` `sample` function, or to `stanli::sample_model()`, other than `iter, warmup, chains, refresh, init`, which are already arguments to `borm`. For `backend='stanli'` the `rstan`/`cmdstanr` names `adapt_delta`, `max_treedepth` (also inside `control=list()`), `stepsize`, and `cores` are translated to `stanli`'s `delta`, `max_depth`, `step_size`, and `parallel_chains`; other elements are passed unchanged. A good use of this is `sampling.args=list(seed=3)` to get reproducible sampling. If Stan reports many divergent transitions -- which can happen for near-separated data, e.g. two groups whose Y distributions barely overlap -- try `sampling.args=list(control=list(adapt_delta=0.995, max_treedepth=15))` (for `rstan`; `cmdstanr`'s `sample()` takes `adapt_delta`/`max_treedepth` directly rather than nested in `control`) before concluding the model itself is wrong: in one such case this cut divergent transitions by about 85% with no change to the model or data. This is not `borm()`'s own default because it roughly doubles sampling time on an otherwise well-behaved fit for no benefit (confirmed directly: 2.4x slower, identical zero divergences, on ordinary non-separated data) -- raise it only when you actually see divergence warnings.
+##' @param sampling.args a list containing parameters to pass to [rstan::sampling()], to the `cmdstanr` `sample` function, or to `stanli::sample_model()`, other than `iter, warmup, chains, refresh, init`, which are already arguments to `borm`. For `backend='stanli'` the `rstan`/`cmdstanr` names `adapt_delta`, `max_treedepth` (also inside `control=list()`), `stepsize`, and `cores` are translated to `stanli`'s `delta`, `max_depth`, `step_size`, and `parallel_chains`; other elements are passed unchanged. When `yde` is given, `adapt_delta` defaults to 0.95 (otherwise the backend's default of 0.8 is used). A good use of this is `sampling.args=list(seed=3)` to get reproducible sampling. If Stan reports many divergent transitions -- which can happen for near-separated data, e.g. two groups whose Y distributions barely overlap -- try `sampling.args=list(control=list(adapt_delta=0.995, max_treedepth=15))` (for `rstan`; `cmdstanr`'s `sample()` takes `adapt_delta`/`max_treedepth` directly rather than nested in `control`) before concluding the model itself is wrong: in one such case this cut divergent transitions by about 85% with no change to the model or data. This is not `borm()`'s own default because it roughly doubles sampling time on an otherwise well-behaved fit for no benefit (confirmed directly: 2.4x slower, identical zero divergences, on ordinary non-separated data) -- raise it only when you actually see divergence warnings.
 ##' @param showopt set to `TRUE` to show Stan optimizer output
 ##' @param cores_loo number of cores for [loo::loo()]'s own internal Pareto-smoothing computation (passed as its `cores` argument, for both backends). Defaults to `1`, not to the number of cores `options('mc.cores')` may be set to for other purposes (e.g. parallelizing chains), because `loo()` tries to fork the R session whenever `cores > 1`, and forking is unavailable in some environments -- e.g. the Positron IDE -- causing `loo()` to fail with an uninformative "loo failed" warning until that error is actually surfaced. Increase this only when you know forking is safe in your environment.
 ##' @param monotone set to `TRUE` to force `Prob(Y >= y)` to be non-increasing in `y` for every posterior draw when `yde`/`ytrans` are given.  The default is `TRUE` when `yde` is given and `FALSE` otherwise; `FALSE` leaves the y-dependent effects unconstrained.  Ignored without `yde`.  See Details.
@@ -366,12 +366,14 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
   numy <- ay$freq
   names(numy) <- ylev
 
-  # Claude Sonnet 5.6 High 2026-12-29          5 lines
-  if (qyde > 0 && median(numy) < 5)
-    warning("At least half of the levels of y have fewer than 5 observations.  ",
+  # Claude Sonnet 5.6 High 2026-12-30          7 lines
+  # The information prior tolerates sparser levels of y than the Dirichlet
+  minfreq <- if (aprior == "information") 3 else 5
+  if (qyde > 0 && median(numy) < minfreq)
+    warning("The median number of observations per level of y is below ", minfreq, ".  ",
             "With many sparse levels, yde effects can be badly shrunken (monotone=TRUE) ",
             "or sampling can fail (monotone=FALSE).  ",
-            "Consider binning, e.g. y <- cutGn(y, m=10).")
+            "Consider binning, e.g. y <- cutGn(y, m=5).")
 
   # Claude Sonnet 5 2026-11-16          entire block
   # ytrans's own CENTERING is dropped (ytransmat, the matrix stored in
@@ -680,6 +682,15 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
       stancode <- readLines(sfile)
     }
   )
+
+  # Claude Sonnet 5.6 High 2026-12-30          8 lines
+  # yde: adapt_delta defaults to 0.95 to avoid occasional divergent
+  # transitions.  A value given by the user is kept.  Set before the hash.
+  if (length(yde) && !length(c(sampling.args$adapt_delta, sampling.args$delta,
+                               sampling.args$control$adapt_delta))) {
+    if (backend == "rstan") sampling.args$control$adapt_delta <- 0.95
+    else sampling.args$adapt_delta <- 0.95
+  }
 
   hashobj <- list(
     d, pcontrast, inito, inits, iter, warmup, chains, loo, ppairs, method,

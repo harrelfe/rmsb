@@ -18,3 +18,13 @@ stopifnot(diff(range(w$time)) > 0, 'surv' %in% names(w))
 d$yb <- as.numeric(cutGn(d$y, m=20))
 fy  <- borm(yb ~ x + trt, ~ trt, I, data=d, iter=400, chains=1, refresh=0)
 print(survplot(fy, trt, conf.int=TRUE))
+
+## what='cdf': 1 - survival, with limits 1 - upper and 1 - lower
+flipped <- function(ds, dc)
+  isTRUE(all.equal(c(dc$surv, dc$lower, dc$upper), c(1 - ds$surv, 1 - ds$upper, 1 - ds$lower)))
+stopifnot(flipped(survplot(f, trt, conf.int=.95, onlydata=TRUE),
+                  survplot(f, trt, conf.int=.95, onlydata=TRUE, what='cdf')))
+survplot(f, trt, what='cdf', conf.int=.95)
+stopifnot(flipped(survplot(fy, trt, conf.int=.95, onlydata=TRUE),
+                  survplot(fy, trt, conf.int=.95, onlydata=TRUE, what='cdf')))
+print(survplot(fy, trt, what='cdf', conf.int=.95))
