@@ -457,7 +457,10 @@ plot.rmsb <- function(x, which=NULL, nrow=NULL, ncol=NULL, prob=0.95,
   }
 
   de <- data.frame(param=eparam, est, stat)
-  g <- ggplot(d, aes(x=draws, color=imputation, size=I(sz))) +
+  # Claude Sonnet 5.6 High 2026-12-31          1 line
+  # geom_density() draws a line; ggplot2 3.4.0 deprecated the `size`
+  # aesthetic for line geoms in favor of `linewidth`
+  g <- ggplot(d, aes(x=draws, color=imputation, linewidth=I(sz))) +
          geom_density() +
          geom_vline(data=de, aes(xintercept=est, color=stat, alpha=I(0.4))) +
          facet_wrap(~ param, scales='free', nrow=nrow, ncol=ncol) +
