@@ -100,7 +100,7 @@ borm(
 
 \item{standata}{set to \code{TRUE} to return the Stan data list and not run the model}
 
-\item{file}{a file name for a \code{saveRDS}-created file containing or to contain the saved fit object. If \code{file} is specified and the file does not exist, it will be created right before the fit object is returned, less the large \code{rstan} object. If the file already exists and its inputs are unchanged, the previously stored fit object is immediately returned and no new calculations are done.}
+\item{file}{a file name for a \code{saveRDS}-created file containing or to contain the saved fit object. If \code{file} is specified and the file does not exist, it will be created right before the fit object is returned, less the large \code{rstan} object. If the file already exists and its inputs are unchanged, the previously stored fit object is immediately returned and no new calculations are done. Set the global option \code{rmsb.force.refit} to \code{TRUE} (e.g. \code{options(rmsb.force.refit=TRUE)}) to always refit and overwrite \code{file}, regardless of whether its stored inputs still match -- useful for forcing a one-off rerun (e.g. after a \code{rmsb}/Stan code update that \code{datahash} would not detect) without having to delete or rename \code{file}.}
 
 \item{debug}{set to \code{TRUE} to output timing and progress information to /tmp/debug.txt}
 

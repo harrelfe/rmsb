@@ -46,7 +46,7 @@
 ##' @param inits initial value for sampling, defaults to `inito`
 ##' @param standata set to `TRUE` to return the Stan data list and not run the model
 ##' @param debug set to `TRUE` to output timing and progress information to /tmp/debug.txt
-##' @param file a file name for a `saveRDS`-created file containing or to contain the saved fit object.  If `file` is specified and the file does not exist, it will be created right before the fit object is returned, less the large `rstan` object.  If the file already exists, its stored `md5` hash string `datahash` fit object component is retrieved and compared to that of the current `rstan` inputs.  If the data to be sent to `rstan`, the priors, and all sampling and optimization options and stan code are identical, the previously stored fit object is immediately returned and no new calculatons are done.
+##' @param file a file name for a `saveRDS`-created file containing or to contain the saved fit object.  If `file` is specified and the file does not exist, it will be created right before the fit object is returned, less the large `rstan` object.  If the file already exists, its stored `md5` hash string `datahash` fit object component is retrieved and compared to that of the current `rstan` inputs.  If the data to be sent to `rstan`, the priors, and all sampling and optimization options and stan code are identical, the previously stored fit object is immediately returned and no new calculatons are done.  Set the global option `rmsb.force.refit` to `TRUE` (e.g. `options(rmsb.force.refit=TRUE)`) to always refit and overwrite `file`, regardless of whether its stored inputs still match -- useful for forcing a one-off rerun (e.g. after a `rmsb`/Stan code update that `datahash` would not detect) without having to delete or rename `file`.
 ##' @param sampling.args a list containing parameters to pass to [rstan::sampling()] or to the `rcmdstan` `sample` function, other than these arguments: `iter, warmup, chains, refresh, init` which are already arguments to `blrm`.  A good use of this is `sampling.args=list(seed=3)` to get reproducible sampling. If Stan reports many divergent transitions -- which can happen for near-separated data, e.g. two groups whose Y distributions barely overlap -- try `sampling.args=list(control=list(adapt_delta=0.995, max_treedepth=15))` (for `rstan`; `cmdstanr`'s `sample()` takes `adapt_delta`/`max_treedepth` directly rather than nested in `control`) before concluding the model itself is wrong: in one such case this cut divergent transitions by about 85% with no change to the model or data. This is not `blrm()`'s own default because it roughly doubles sampling time on an otherwise well-behaved fit for no benefit (confirmed directly: 2.4x slower, identical zero divergences, on ordinary non-separated data) -- raise it only when you actually see divergence warnings.
 ##' @param showopt set to `TRUE` to show Stan optimizer output
 ##' @param cores_loo number of cores for [loo::loo()]'s own internal Pareto-smoothing computation (passed as its `cores` argument, for both backends). Defaults to `1`, not to the number of cores `options('mc.cores')` may be set to for other purposes (e.g. parallelizing chains), because `loo()` tries to fork the R session whenever `cores > 1`, and forking is unavailable in some environments -- e.g. the Positron IDE -- causing `loo()` to fail with an uninformative "loo failed" warning until that error is actually surfaced. Increase this only when you know forking is safe in your environment.
@@ -136,7 +136,10 @@ blrm <- function(formula, ppo = NULL, cppo = NULL,
   }
 
   prevhash <- NULL
-  if (length(file) && file.exists(file)) {
+  # Claude Sonnet 5.6 High 2026-12-31          1 line
+  # rmsb.force.refit=TRUE skips the cache lookup entirely (no point in
+  # reading a possibly-large prevfit object just to discard it below)
+  if (length(file) && file.exists(file) && !getOption("rmsb.force.refit", FALSE)) {
     prevfit <- readRDS(file)
     if (length(prevfit$cppo)) {
       prevfit$cppo <- eval(parse(text = prevfit$cppo))
