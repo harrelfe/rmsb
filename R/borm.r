@@ -10,7 +10,7 @@
 ##'
 ##' Design matrix columns are centered and QR-orthogonalized (via `rmsb`'s internal `selectedQr()`, the identical mechanism [blrm()] uses) before being handed to the Stan code, so that highly collinear columns do not hinder posterior sampling; **this transformation is done entirely in R, not in the Stan code**, which receives and fits `beta` on the already-transformed scale and knows nothing of the original covariate scale. Parameters are transformed back to the original data scale before being returned. Stan diagnostic output (e.g. from [stanDx()] or [stanGet()]) will show intercepts and coefficients on the centered/QR-transformed scale; everything `borm()` itself returns and prints is on the original, uncentered scale.
 ##'
-##' As with [blrm()], priors on regression coefficients (`beta`) are specified through contrasts, via `pcontrast`, rather than directly; see [blrm()]'s own documentation for the full `pcontrast` syntax, which `borm()` reuses unchanged (contrasts on `beta` alone). `tau` (the `yde` coefficient matrix, present only when `yde`/`ytrans` are given) has no prior by default (`tausd=Inf`), just as `beta` has none when `pcontrast` is not given; a finite `tausd` gives `normal(0, tausd)` independently on every entry, and giving `npcontrast` makes `borm()` ignore `tausd` altogether, so that `npcontrast` is then the only source of priors on `tau` (entries of `tau` not involved in any contrast then have flat, improper priors). Unlike `blrm()`'s own `npcontrast` (which can only reference `tau`), `borm()`'s `npcontrast` can reference `beta`, `tau`, or both in the same contrast, since a Y-dependent effect is a combination of the two (`beta_j + Z_j . tau . ytransmat[y,]`, the effect of predictor `j` at Y value `y`). Each named predictor-setting list in `npcontrast` may include `ycut`, the Y value at which to evaluate that setting's `tau` contribution (see `pcontrast`'s own documentation for the general named-setting-list/`contrast=expression()` syntax, which is otherwise identical); a setting with no `ycut` contributes a pure-`beta` row, letting simple contrasts reduce to exactly the pure-`beta` or pure-`tau` case with no special syntax -- e.g. two settings sharing the same covariate values but different `ycut` have their `beta` parts cancel exactly in a difference, giving a contrast purely on the Y-dependent effect.
+##' As with [blrm()], priors on regression coefficients (`beta`) are specified through contrasts, via `pcontrast`, rather than directly; see [blrm()]'s own documentation for the full `pcontrast` syntax, which `borm()` reuses unchanged (contrasts on `beta` alone). `tau` (the `yde` coefficient matrix, present only when `yde`/`ytrans` are given) has by default an independent `normal(0, tausd)` prior on a scale-free basis (`tausd=1`, described under `tausd`), or no prior at all with `tausd=Inf` (just as `beta` has none when `pcontrast` is not given); giving `npcontrast` makes `borm()` ignore `tausd` altogether, so that `npcontrast` is then the only source of priors on `tau` (entries of `tau` not involved in any contrast then have flat, improper priors). Unlike `blrm()`'s own `npcontrast` (which can only reference `tau`), `borm()`'s `npcontrast` can reference `beta`, `tau`, or both in the same contrast, since a Y-dependent effect is a combination of the two (`beta_j + Z_j . tau . ytransmat[y,]`, the effect of predictor `j` at Y value `y`). Each named predictor-setting list in `npcontrast` may include `ycut`, the Y value at which to evaluate that setting's `tau` contribution (see `pcontrast`'s own documentation for the general named-setting-list/`contrast=expression()` syntax, which is otherwise identical); a setting with no `ycut` contributes a pure-`beta` row, letting simple contrasts reduce to exactly the pure-`beta` or pure-`tau` case with no special syntax -- e.g. two settings sharing the same covariate values but different `ycut` have their `beta` parts cancel exactly in a difference, giving a contrast purely on the Y-dependent effect.
 ##'
 ##' With y-dependent effects, an unconstrained fit can give a `Prob(Y >= y)` that increases with `y`, i.e., negative cell probabilities, because the likelihood involves only the cells that were observed.  `monotone=TRUE` rules this out.  `Prob(Y >= y)` is non-increasing at `yde` covariate settings `z` when `alpha_j - alpha_{j+1} >= z' tau (g(y_{j+2}) - g(y_{j+1}))` for each pair of adjacent intercepts, where `g` is `ytrans`.  No draws are rejected or discarded: the Stan code samples a middle intercept and unconstrained quantities that set how far each gap between intercepts exceeds its smallest allowed value, so that every draw satisfies the constraint.  The prior is the intercept prior chosen by `aprior` and the usual prior on `tau`, jointly restricted to the region satisfying the constraint.  The constraint is imposed at the observed levels of Y and at the distinct `yde` covariate settings in the data (for a single `yde` column, at its minimum and maximum, which suffices).  Predictions at settings outside that range, or at `ycut` values that are not observed levels, are not guaranteed to be monotonic.  The constraint does not make a poorly chosen `ytrans` fit well.
 ##'
@@ -35,12 +35,13 @@
 ##' Set `options(rmsbmsg=FALSE)` to suppress certain information messages.
 ##' @param formula an R formula object that can use `rms` package enhancements such as the restricted interaction operator, and may include `cluster()` and (together with `cluster()`) `mix_re()` terms
 ##' @param yde formula specifying the model predictors for which a Y-dependent effect is to be estimated, with no left-hand-side variable, paralleling [blrm()]'s own `ppo` argument exactly (including that its predictors may, and usually will, overlap those in `formula`). Must be accompanied by `ytrans`. If a predictor in `yde` is not in `formula`, it contributes only a Y-dependent effect, no constant (proportional-odds) one.
-##' @param ytrans a function of one argument, `y`, specifying the shape(s) of the Y-dependent effect(s) for the predictors in `yde`, paralleling [blrm()]'s own `cppo` argument but generalized to allow more than one shape at once, or the character string `'all'` for a fully saturated (no-smoothness-assumption) Y-dependent effect: one free `tau` parameter per modeled intercept except the first (which is left at an implicit zero deviation, needed for identifiability when a `yde` predictor is also in `formula`, the usual case), i.e. `k-1` free parameters per `yde` predictor for `k` modeled intercepts -- matching [rms::orm()]'s own identical `ytrans='all'` shortcut exactly (same construction, same anchoring, same `k <= 50` and no-censoring restrictions below). `ytrans='all'` does not support censored Y, and requires `k <= 50` (the number of distinct Y values, for computational reasons). Otherwise, when `ytrans` is a function: it is called on the distinct, ordered Y values seen in the data (`y`'s own values need not be the complete set, or in any particular order -- `ytrans` must work correctly on an arbitrary subset/order of Y values, since it is also called later, e.g. for contrasts, on individual Y values) and must return either a plain vector (one Y-dependent shape) or a matrix with one or more columns (several simultaneous Y-dependent shapes), one row (or value) per element of `y`. `ytrans` is used exactly as written for every purpose a user or `borm()`'s own methods will see (storage, `bormStats()`, `predict.borm()`), with no centering -- so `tau`, the coefficient `borm()` reports, is directly interpretable as "per unit of `ytrans(y)`, per unit of the `yde` predictor," independent of the sample means of `y`, the `yde` predictors, or any other covariate; an earlier version centered `ytrans` automatically, which was reversed after confirming directly that it silently distorted the *other*, ordinary (non-`yde`) coefficient(s) for any predictor appearing in both `yde` and the main formula -- the common case, since a Y-dependent effect is normally an extension of an ordinary effect, not a separate one -- while providing no measurable sampling benefit. Internally (invisible to the user, and not reflected in the stored/reported `tau`), `ytrans(y)` IS still divided by its own SD over the observed Y values before being given to Stan, purely for numerical safety -- confirmed directly that skipping this is not safe: with no scaling at all, a `ytrans` producing values in roughly the hundreds or more (`ytrans=function(y) 100*y` on data with `y` up to about 10, for example) crashed R outright (a Stan optimizer segfault), while values up to the tens did not. A single-column `ytrans` applied to a single `yde` predictor reduces mathematically to `blrm()`'s own `cppo` mechanism. Must be accompanied by `yde`. When `ytrans` is a user-specified function, it is recommended to mean-center any column it produces, using that column's own sample mean, when the uncentered column's values have a mean far from zero. See the Examples section below, where the means are computed and stored for later use. When `ytrans` produces column names, these are used as part of the names given to the `tau` parameters. A user-supplied `ytrans` is stored in the fit object after being processed by [Hmisc::compactFunction()], so it must be self-contained: supply auxiliary values such as means as argument defaults (e.g., `formals(yt)$bar <- mean(y)`) rather than referring to objects in the workspace, otherwise an error results.
+##' @param ytrans a function of one argument, `y`, specifying the shape(s) of the Y-dependent effect(s) for the predictors in `yde`, paralleling [blrm()]'s own `cppo` argument but generalized to allow more than one shape at once, or the character string `'all'` for a fully saturated (no-smoothness-assumption) Y-dependent effect: one free `tau` parameter per modeled intercept except the first (which is left at an implicit zero deviation, needed for identifiability when a `yde` predictor is also in `formula`, the usual case), i.e. `k-1` free parameters per `yde` predictor for `k` modeled intercepts -- matching [rms::orm()]'s own identical `ytrans='all'` shortcut exactly (same construction, same anchoring, same `k <= 50` and no-censoring restrictions below). `ytrans='all'` does not support censored Y, and requires `k <= 50` (the number of distinct Y values, for computational reasons). Otherwise, when `ytrans` is a function: it is called on the distinct, ordered Y values seen in the data (`y`'s own values need not be the complete set, or in any particular order -- `ytrans` must work correctly on an arbitrary subset/order of Y values, since it is also called later, e.g. for contrasts, on individual Y values) and must return either a plain vector (one Y-dependent shape) or a matrix with one or more columns (several simultaneous Y-dependent shapes), one row (or value) per element of `y`. `ytrans` is used exactly as written for every purpose a user or `borm()`'s own methods will see (storage, `bormStats()`, `predict.borm()`), with no centering -- so `tau`, the coefficient `borm()` reports, is directly interpretable as "per unit of `ytrans(y)`, per unit of the `yde` predictor," independent of the sample means of `y`, the `yde` predictors, or any other covariate; an earlier version centered `ytrans` automatically, which was reversed after confirming directly that it silently distorted the *other*, ordinary (non-`yde`) coefficient(s) for any predictor appearing in both `yde` and the main formula -- the common case, since a Y-dependent effect is normally an extension of an ordinary effect, not a separate one -- while providing no measurable sampling benefit. Internally (invisible to the user, and not reflected in the stored/reported `tau`), `ytrans(y)` IS still divided by its own SD over the observed Y values before being given to Stan, purely for numerical safety -- confirmed directly that skipping this is not safe: with no scaling at all, a `ytrans` producing values in roughly the hundreds or more (`ytrans=function(y) 100*y` on data with `y` up to about 10, for example) crashed R outright (a Stan optimizer segfault), while values up to the tens did not. A single-column `ytrans` applied to a single `yde` predictor reduces mathematically to `blrm()`'s own `cppo` mechanism. Must be accompanied by `yde`. Centering the columns that a user-specified `ytrans` function produces, using each column's mean over the observed Y values, is recommended when you want `beta` for a predictor that is in both `yde` and the main formula to represent that predictor's effect at the mean of `ytrans(y)`, a Y-value inside the range of the data. Without centering, `beta` is the effect at `ytrans(y)=0`, which may be far outside the range of the data (for example, with `ytrans=function(y) log(y)` it is the effect at `y=1`), and `beta` is then strongly correlated with `tau` in the posterior. Centering shifts `beta` by the column mean times `tau` and leaves `tau` and all predictions unchanged. The recommendation is for interpretation: in a simulation (ordinal Y with 7 levels, n=150, `ytrans=function(y) y`) centering raised the effective sample size of `tau`, and of the effect at `y=0`, by about 20%, with no gain for the effect near the middle of the data or for the slowest-mixing parameter, so it is not a speed-up. See the Examples section below, where the means are computed and stored for later use. When `ytrans` produces column names, these are used as part of the names given to the `tau` parameters. A user-supplied `ytrans` is stored in the fit object after being processed by [Hmisc::compactFunction()], so it must be self-contained: supply auxiliary values such as means as argument defaults (e.g., `formals(yt)$bar <- mean(y)`) rather than referring to objects in the workspace, otherwise an error results.
 ##' @param data a data frame; defaults to using objects from the calling environment
 ##' @param subset a logical vector or integer subscript vector specifying which subset of data should be used
 ##' @param na.action default is `na.delete` to remove missings and report on them
 ##' @param family a character value specifying the distribution family, corresponding to logistic (the default), probit, loglog (`exp(-exp(-x))`; extreme value type I/Gumbel maximum), cloglog (`1-exp(-exp(x))`; Gumbel minimum), and cauchit (Cauchy) link functions for `Prob[Y >= y | X]`, matching [rms::orm()]'s own `family` argument exactly
-##' @param tausd the prior SD for a `normal(0, tausd)` prior placed independently on every entry of `tau`, the `yde` coefficient matrix (one row per `yde` predictor, one column per `ytrans` column). The default, `Inf`, means no prior on `tau`: a flat, improper prior, so the data must make the posterior proper, which is not guaranteed in sparse designs (e.g., when a predictor setting has no observations at some Y value). `tausd` is ignored when `yde`/`ytrans` are not given and also when `npcontrast` is given, in which case `npcontrast` is the only source of priors on `tau`. A finite `tausd` is specified on a RAW, interpretable, dataset-invariant basis -- one unit of a `yde` predictor, one SD of `ytrans(y)` over the observed Y values -- not on the internal (QR-rotated, further-scaled) basis `tau` is actually sampled on; `borm()` converts it internally. This matters because the OLD convention (applying `tausd` directly as the internal SD) was not portable across datasets: the same number implied a very different effective prior depending on `y`'s own raw units, confirmed directly by comparing datasets with `y` on scales differing by 100-fold. A finite value such as 10 (the former default) is a round, moderate choice on this new basis, clear of the (robustly confirmed) region below about 1 where `tau` gets visibly shrunk toward 0 -- it is NOT the result of tuning against NUTS sampling efficiency (leapfrog/treedepth counts): those were found, on closer inspection, to be chaotically sensitive to `tausd` at a resolution far finer than any such tuning could resolve (confirmed directly: a 0.001% change in `tausd` swung total leapfrog steps between roughly 200,000 and 350,000, reproducibly), so no specific number can honestly be presented as minimizing them. For `qyde=1` (every case validated here) the raw-to-internal conversion is exact; for more than one `yde` predictor it uses a reasonable but not independently validated generalization (see the code comment at its computation).
+# Claude Sonnet 5.5 High 2027-01-01          1 line
+##' @param tausd the prior SD of a `normal(0, tausd)` prior placed independently on every entry of `tau`, the `yde` coefficient matrix, on a scale-free basis. It is the SD of the change in a predictor's effect on the link scale (for example, the log odds ratio for `family='logistic'`), per 2 SD of that `yde` predictor (0 to 1 for a balanced binary predictor) and per 1 SD of `ytrans(y)` over the observed Y values. It therefore does not depend on the units of the `yde` predictors or of `ytrans`, or on how correlated `yde` predictors or `ytrans` columns are parameterized: rescaling or rotating them leaves the prior unchanged. Internally `borm()` whitens both and puts the prior on the whitened coefficients; the `tau` stored in the fit, and all posterior draws, remain on your own units, so that `Z * tau * ytrans(y)` is exactly the quantity to add to `X * beta`. The default is 1. In simulations with `family='logistic'` (ordinal Y with 6 to 8 levels, 40 to 200 observations, one binary `yde` predictor, a single-column `ytrans`, and a true Y-dependent effect of 0 to 2 on this scale), 95% credible intervals for `tau` had coverage between 0.91 and 0.985 with `tausd=1`, while `tausd=0.5` shrank `tau` too much when the true effect was 1 or more, and with `tausd=Inf` about 40% of fits had divergent transitions or Rhat above 1.05 and intervals were often enormously wide. Coverage with `tausd=1` and `tausd=2` was similar when Y was binned and the models were compared with a Cox model with a time-dependent effect (`family='loglog'`); these calibrations were not repeated for other designs. `tausd=Inf` means no prior on `tau`: a flat, improper prior, so the data must make the posterior proper, which is not guaranteed in sparse designs (e.g., when a predictor setting has no observations at some Y value). `tausd` is ignored when `yde`/`ytrans` are not given and also when `npcontrast` is given, in which case `npcontrast` is the only source of priors on `tau`. With many Y levels that have few observations per level, bin Y (for example with `Hmisc::cutGn(y, m=3, what='min')`) when using `yde`.
 ##' @param conc the Dirichlet distribution concentration parameter for the prior distribution of cell probabilities at covariate means, used when `aprior='dirichlet'`, with the same default as [blrm()]'s own `conc` argument: the reciprocal of 0.8 + 0.35 max(k, 3) where k is the number of Y categories. For optimizing, the concentration parameter is always 1.0, to obtain results close to the MLE for providing the posterior mode.
 ##' @param psigma defaults to 1 for a half-t distribution with 4 d.f., location parameter `rsdmean` and scale parameter `rsdsd`, for the random-intercept SD (or, when `mix_re` is used, for `sigma1`). Set `psigma=2` to use the exponential distribution instead.
 ##' @param rsdmean the assumed mean of the prior distribution of the random-intercept SD (or of `sigma1` when `mix_re` is used). When `psigma=2` this is the mean of an exponential distribution and defaults to 1. When `psigma=1` this is the mean of the half-t distribution and defaults to zero.
@@ -135,7 +136,7 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
                  family = c("logistic", "probit", "loglog", "cloglog", "cauchit"),
                  conc = 1. / (0.8 + 0.35 * max(k, 3)),
                  psigma = 1, rsdmean = if (psigma == 1) 0 else 1,
-                 rsdsd = 1, tausd = Inf, pcontrast = NULL, npcontrast = NULL,
+                 rsdsd = 1, tausd = 1, pcontrast = NULL, npcontrast = NULL,
                  backend = c("rstan", "cmdstan", "stanli"),
                  iter = 2000, warmup = iter / 2, chains = 4, refresh = 0,
                  progress = if (refresh > 0) "stan-progress.txt" else "",
@@ -167,7 +168,7 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
     stop("npcontrast requires yde/ytrans to be given (it specifies contrasts on tau)")
   }
   # Claude Sonnet 5.5 High 2026-12-25          3 lines
-  # tausd: a single positive number, or Inf (the default) for no prior on tau
+  # tausd: a single positive number (default 1), or Inf for no prior on tau
   if (!is.numeric(tausd) || length(tausd) != 1L || is.na(tausd) || tausd <= 0)
     stop("tausd must be a single positive number, or Inf for no prior on tau")
   # Claude Sonnet 5.5 High 2026-12-25          6 lines
@@ -420,6 +421,8 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
   ytransmat <- matrix(0., length(ylev), 0)
   ytransmat4stan <- ytransmat
   yscale <- numeric(0)
+  # Claude Sonnet 5.5 High 2027-01-01          1 line
+  taumat <- matrix(0., 0L, 0L)   # prior scaling matrix for tau; set below when yde is given
   if (qyde > 0) {
     # Claude Sonnet 5 2026-11-22
     # k = length(ylev) - 1 <= 1 (a binary Y, just one cutpoint) makes
@@ -512,47 +515,28 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
     yscale[is.na(yscale) | yscale == 0] <- 1
     ytransmat4stan <- sweep(ytransmat, 2, yscale, "/")
 
-    # Claude Sonnet 5 2026-11-16          entire block
-    # tausd reinterpreted: a prior SD for tau on a RAW, portable basis
-    # -- one unit of the (centered) yde predictor, one SD of
-    # ytrans(y) -- not the Stan-internal (QR-rotated Z, yscale-divided
-    # ytransmat) basis tau is actually sampled on. yscale (above)
-    # already puts ytransmat on a "per SD of ytrans(y)" footing, which
-    # is the right, dataset-invariant level to calibrate a default
-    # prior against -- confirmed directly, and robustly (not a noisy
-    # effect): with the OLD, direct-Stan-internal-scale convention, the
-    # SAME tausd implied very different raw-scale prior widths on two
-    # datasets with y on scales differing by 100x (and a matching
-    # x1000 scale-invariance check on ytrans itself); re-expressing on
-    # a "per SD of ytrans(y)" basis removes that dataset-dependence.
-    # Only Z's own QR rotation needs undoing here (a pure artifact of
-    # that parameterization, scaling as 1/sqrt(n), with no real-world
-    # meaning) -- done via Rinv, exactly paralleling bormYdeBT()'s own
-    # back-transform, but WITHOUT a yscale divide this time, since
-    # yscale is already the right normalization to keep, not undo.
-    # NOTE: an earlier version of this comment additionally claimed a
-    # specific "tension zone" (a region of degraded NUTS treedepth/
-    # leapfrog counts) had been located and could be tuned around --
-    # that claim does not hold up: a direct finer-resolution check
-    # found leapfrog/treedepth counts chaotically sensitive to tausd
-    # (a 0.001% change in tausd swung total leapfrog steps between
-    # roughly 200,000 and 350,000, reproducibly) at a resolution far
-    # below anything a default-tuning exercise could resolve. The
-    # raw/portable-units argument above is independent of that claim
-    # and remains correct; only the idea that a specific default value
-    # was empirically optimized against sampling efficiency is
-    # withdrawn -- a finite tausd such as the former default of 10 is a reasonable, round
-    # choice on this new basis, not a tuned one.
-    # For qyde==1 (every case actually tested), sqrt(rowSums(Rinv^2))
-    # reduces exactly to |Rinv|. For qyde>1, Rinv's rows mix predictors
-    # together under QR rotation, so there is no single scalar that
-    # exactly undoes this per-predictor; using the mean row scale
-    # (exact when qyde==1) is a reasonable, but NOT independently
-    # validated, generalization -- flagged for Frank's review rather
-    # than presented as settled, since every validation run here used
-    # qyde==1 (yde's own primary, blrm-cppo-paralleling use case).
-    rowscale <- sqrt(rowSums(as.matrix(wqrZ$Rinv)^2))
-    tausd <- tausd / mean(rowscale)
+    # Claude Sonnet 5.5 High 2027-01-01          22 lines
+    # tausd scaling.  This affects ONLY the prior: tau is still sampled on the
+    # QR/yscale basis (tau_s) and back-transformed by bormYdeBT() exactly as
+    # before, so the saved tau is the coefficient of Z*g(y) to be added to X*beta.
+    # Effect of yde column j at Y=y: Z_j %*% tau %*% g(y)'.  Stan's Z_qr has
+    # unit-norm orthogonal columns, so u = sqrt(n)*Z_qr is uncorrelated with unit
+    # SD (Z whitened, whatever the scale, correlation or spline basis of Z), and
+    # g(y) = v %*% Lg with v uncorrelated, unit SD over the observed Y values,
+    # Lg = chol(cov(g)) (g whitened).  With "one unit of Z" = 2 SD (0 to 1 for a
+    # balanced binary Z) the scale-free coefficient matrix is
+    #   tau_w = (2/sqrt(n)) tau_s diag(1/yscale) Lg'  =  tau_s %*% taumat.
+    # Stan puts iid normal(0, tausd) on tau_w.  For one balanced binary Z and
+    # one ytrans column, taumat = 2/sqrt(n), the same prior as before.
+    taumat <- diag(1, myde)   # unused (tauprior = 0) unless replaced below
+    if (is.finite(tausd) && !length(npcontrast)) {
+      Lg <- tryCatch(chol(cov(yv)), error = function(e) {
+        warning("ytrans columns are linearly dependent or constant over the observed Y ",
+                "values; tausd scales each column by its own SD only")
+        diag(yscale, myde)
+      })
+      taumat <- (2 / sqrt(nrow(Zs))) * diag(1 / yscale, myde) %*% t(Lg)
+    }
   }
 
   nrp <- length(ylev) - 1L
@@ -593,7 +577,7 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
 
   # Claude Sonnet 5.5 High 2026-12-25          1 line
   # tauprior=1: normal(0, tausd) on every tau entry. 0: no prior on tau from
-  # borm itself, i.e. tausd=Inf (the default), or npcontrast given, in which
+  # borm itself, i.e. tausd=Inf, or npcontrast given, in which
   # case tausd is ignored and npcontrast is the only source of priors on tau.
   tauprior <- as.integer(qyde > 0 && is.finite(tausd) && !length(npcontrast))
 
@@ -617,7 +601,7 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
     X = Xs, N = sum(use), p = p, k = k, link = link,
     q = qyde, m = myde,
     Z = if (qyde > 0) Zs else matrix(0., sum(use), 0),
-    ytransmat = ytransmat4stan, tausd = if (tauprior == 1L) tausd else 1,
+    ytransmat = ytransmat4stan, tausd = if (tauprior == 1L) tausd else 1, taumat = taumat,
     tauprior = tauprior,
     # Claude Sonnet 5.6 High 2026-12-28          1 line
     mono = mono, nv = nrow(Zv), Zv = Zv, gap0 = as.array(gap0), ujac = 1L,

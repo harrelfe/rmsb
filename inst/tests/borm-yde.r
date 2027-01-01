@@ -33,7 +33,12 @@ scorefun <- function(y) y
 f_blrm <- blrm(y ~ x + x2, ~x2, cppo = scorefun, normcppo = TRUE, data = d,
                iter = 1500, warmup = 750, chains = 2, refresh = 0,
                sampling.args = list(seed = 11))
+# Claude Sonnet 5.5 High 2027-01-01          4 lines
+# blrm has neither borm's information prior for the intercepts nor its
+# monotone constraint, both default with yde; with 35 distinct y values
+# in n=300 they shrink tau toward 0, so match blrm for this comparison.
 f_borm <- borm(y ~ x + x2, yde = ~x2, ytrans = scorefun, family = "logistic", data = d,
+               aprior = "dirichlet", monotone = FALSE,
                iter = 1500, warmup = 750, chains = 2, refresh = 0,
                sampling.args = list(seed = 11))
 

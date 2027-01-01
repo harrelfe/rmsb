@@ -387,13 +387,15 @@ data {
   // ytransmat is ytrans(ylev) -- one row per Y LEVEL (k rows, matching
   // ylev's own length and alpha-index-to-Y-level convention exactly,
   // as blrm's pposcore does), m columns (0 when yde is absent),
-  // auto-centered/scaled in R. tausd is the prior SD for every tau
-  // entry (a single scalar normal(0, tausd) prior, per-element).
+  // auto-centered/scaled in R. tausd is the prior SD of every entry of
+  // tau * taumat (taumat is data, from R), i.e. normal(0, tausd) per element.
   int<lower = 0> q;                  // number of yde predictors (0 = yde absent)
   int<lower = 0> m;                  // number of ytrans columns (0 = yde absent)
   matrix[N, q] Z;                    // yde design matrix (CENTERED, QR-orthogonalized in R)
   matrix[k, m] ytransmat;            // ytrans(ylev), auto-centered/scaled in R; k rows
-  real<lower = 0> tausd;             // prior SD for tau, elementwise normal(0, tausd)
+  real<lower = 0> tausd;             // prior SD of tau * taumat, elementwise normal(0, tausd)
+  // Claude Sonnet 5.5 High 2027-01-01          2 lines
+  matrix[m, m] taumat;               // tau * taumat is tau on a scale-free basis (Z and g(y) whitened in R)
   // Claude Sonnet 5.5 High 2026-12-25          1 line
   int<lower = 0, upper = 1> tauprior; // 1: normal(0, tausd) on every tau entry; 0: no default prior on tau
   // Precomputed via rms::ormIdx() in R; see lrmconppo.stan.
@@ -675,5 +677,7 @@ model {
   // Claude Sonnet 5.5 High 2026-12-25          1 line
   // The default prior is applied only when tauprior == 1; R sets it to 0
   // for tausd=Inf (the default) and whenever npcontrast is given.
-  if (tauprior == 1 && q > 0 && m > 0) target += normal_lpdf(to_vector(tau) | 0, tausd);
+  // Claude Sonnet 5.5 High 2027-01-01          2 lines
+  // The prior is on tau * taumat (R whitens Z and g(y) and sets the scale); taumat is data.
+  if (tauprior == 1 && q > 0 && m > 0) target += normal_lpdf(to_vector(tau * taumat) | 0, tausd);
 }
