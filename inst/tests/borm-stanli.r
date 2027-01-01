@@ -32,7 +32,7 @@ dd <- datadist(d); options(datadist = "dd")
 cat("\n=== 1. stanli vs rstan", if (havecmd) "and cmdstan", ": censored, yde ===\n")
 fit <- function(backend)
   borm(Ocens(a, b) ~ x1 + x2, yde = ~ x2, ytrans = function(y) y, data = d,
-       backend = backend, inito = 0, sampling.args = list(seed = 11))
+       backend = backend, inito = 0, sampling.args = list(seed = 11), aprior='dirichlet')
 fs <- fit("stanli")
 fr <- fit("rstan")
 print(fs)

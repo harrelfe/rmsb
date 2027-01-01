@@ -507,7 +507,12 @@ borm <- function(formula, yde = NULL, ytrans = NULL,
     myde <- ncol(ytransmat)
     if (myde == 0) stop("ytrans must return at least one column")
     # Claude Sonnet 5.6 High 2026-12-27          1 line
-    yv <- ytrans(ylev[Y[use, 1]])
+    # Claude Sonnet 5.5 High 2027-01-01          4 lines
+    # Left-censored rows have lower bound -Inf, so ylev[-Inf] is NA; that made
+    # sd(yv) NA (yscale was silently set to 1) and cov(yv) NA.  Use only rows
+    # with a finite lower bound (an observed or right/interval-censored value).
+    yi <- Y[use, 1]
+    yv <- ytrans(ylev[yi[is.finite(yi) & yi >= 1]])
     # Claude Opus 5.5 2026-12-13          1 line
     oldClass(yv) <- NULL   # e.g. pol()'s class 'rms' keeps [ from dropping dims
     if (!is.matrix(yv)) yv <- matrix(yv, ncol = 1)
